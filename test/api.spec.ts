@@ -23,7 +23,7 @@ async function create(body: unknown) {
 async function list(query = "") {
   const res = await SELF.fetch(`${BASE}/api/notes${query}`, { headers: authHeader });
   expect(res.status).toBe(200);
-  return (await res.json()) as { notes: any[]; total: number; hasMore: boolean };
+  return (await res.json()) as { notes: any[]; total: number; limit: number; offset: number; hasMore: boolean };
 }
 
 beforeEach(async () => {
@@ -38,6 +38,7 @@ describe("鉴权", () => {
 
   it("无 token 访问 API 返回 401", async () => {
     expect((await SELF.fetch(`${BASE}/api/notes`)).status).toBe(401);
+    expect((await SELF.fetch(`${BASE}/api/notes?view=summary`)).status).toBe(401);
   });
 
   it("错误 token 返回 401", async () => {
@@ -159,6 +160,116 @@ describe("搜索", () => {
   });
 });
 
+describe("列表摘要", () => {
+  it("只返回摘要字段，保留原始 Markdown，默认列表仍返回完整笔记", async () => {
+    const content = "## 摘要标题\n\n**正文**";
+    const { note } = await create({
+      title: "摘要",
+      content,
+      tags: ["#foo", "bar", "foo"],
+      source: "web",
+      pinned: true,
+      alias: "summary-note",
+      createdAt: "2024-01-01T00:00:00.000Z",
+    });
+
+    const data = await list("?view=summary");
+    expect(data).toEqual({
+      notes: [{
+        id: note.id,
+        title: note.title,
+        tags: ["foo", "bar"],
+        source: "web",
+        pinned: true,
+        alias: "summary-note",
+        createdAt: note.createdAt,
+        updatedAt: note.updatedAt,
+        excerpt: content,
+        contentLength: content.length,
+      }],
+      total: 1,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+    for (const field of ["content", "html", "readKey", "read_key"]) {
+      expect(data.notes[0]).not.toHaveProperty(field);
+    }
+    expect((await list()).notes).toEqual([note]);
+  });
+
+  it("长正文按字符截取前 240 字，q 仍可搜索摘要以外的全文", async () => {
+    const content = "# 前言\n" + "𠮷文".repeat(12_000) + "\nonly-tail-keyword";
+    const { note } = await create({ title: "长笔记", content });
+    await create({ title: "不匹配", content: "普通正文" });
+
+    const data = await list("?view=summary&q=only-tail-keyword");
+    expect(data.total).toBe(1);
+    expect(data.hasMore).toBe(false);
+    expect(data.notes[0].id).toBe(note.id);
+    expect(data.notes[0].excerpt).toBe(Array.from(content).slice(0, 240).join(""));
+    expect(Array.from(data.notes[0].excerpt)).toHaveLength(240);
+    expect(data.notes[0].excerpt).not.toContain("only-tail-keyword");
+    expect(data.notes[0].contentLength).toBe(Array.from(content).length);
+    expect(data.notes[0]).not.toHaveProperty("content");
+    expect(data.notes[0]).not.toHaveProperty("html");
+    expect(data.notes[0]).not.toHaveProperty("readKey");
+    expect((await list("?q=only-tail-keyword")).notes).toEqual([note]);
+  });
+
+  it("空正文、空标签和可空元数据保持正确类型", async () => {
+    await create({ title: "空笔记", content: "" });
+    const data = await list("?view=summary");
+    expect(data.notes[0]).toMatchObject({
+      tags: [], source: null, pinned: false, alias: null, excerpt: "", contentLength: 0,
+    });
+  });
+
+  it.each(["not-json", "{}", '["foo",1,null,"bar"]'])("摘要复用容错标签解析：%s", async (tags) => {
+    const { note } = await create({ content: "正文" });
+    await env.DB.prepare("UPDATE notes SET tags = ? WHERE id = ?").bind(tags, note.id).run();
+    const expected = tags.startsWith("[") ? ["foo", "bar"] : [];
+    expect((await list("?view=summary")).notes[0].tags).toEqual(expected);
+  });
+});
+
+describe("置顶筛选", () => {
+  it.each(["", "&view=summary"])("支持单独筛选及 q/tag 组合，分页计数使用相同过滤：%s", async (view) => {
+    const { note: first } = await create({
+      title: "keyword 标题", content: "正文", tags: ["foo"], pinned: true,
+      createdAt: "2024-01-02T00:00:00.000Z",
+    });
+    const { note: second } = await create({
+      title: "标题", content: "keyword 正文", tags: ["foo"], pinned: true,
+      createdAt: "2024-01-01T00:00:00.000Z",
+    });
+    await create({ content: "keyword 未置顶", tags: ["foo"] });
+    await create({ content: "keyword 错误标签", tags: ["foobar"], pinned: true });
+    await create({ content: "无关正文", tags: ["foo"], pinned: true });
+
+    const pinned = await list(`?pinned=1${view}`);
+    expect(pinned.total).toBe(4);
+    expect(pinned.notes).toHaveLength(4);
+    expect(pinned.notes.every((n) => n.pinned === true)).toBe(true);
+    expect((await list(`?pinned=1&q=keyword${view}`)).total).toBe(3);
+    expect((await list(`?pinned=1&tag=foo${view}`)).total).toBe(3);
+
+    const query = `?pinned=1&q=keyword&tag=foo&limit=1${view}`;
+    const page1 = await list(query);
+    expect(page1.notes.map((n) => n.id)).toEqual([first.id]);
+    expect(page1).toMatchObject({ total: 2, limit: 1, offset: 0, hasMore: true });
+    const page2 = await list(`${query}&offset=1`);
+    expect(page2.notes.map((n) => n.id)).toEqual([second.id]);
+    expect(page2).toMatchObject({ total: 2, limit: 1, offset: 1, hasMore: false });
+    expect(await list(`${query}&offset=2`)).toEqual({
+      notes: [], total: 2, limit: 1, offset: 2, hasMore: false,
+    });
+    expect(await list(`?pinned=1&q=missing&tag=foo${view}`)).toMatchObject({
+      notes: [], total: 0, hasMore: false,
+    });
+  });
+});
+
 describe("分页与排序", () => {
   it("按 created_at 倒序返回并给出 hasMore", async () => {
     for (let i = 0; i < 3; i++) {
@@ -181,6 +292,33 @@ describe("分页与排序", () => {
 
     const data = await list();
     expect(data.notes[0].content).toBe("置顶");
+  });
+
+  it.each(["", "&view=summary"])("相同时间按 id 倒序稳定分页，created/updated 均无重复：%s", async (view) => {
+    const time = "2024-01-01T00:00:00.000Z";
+    // 固定 id 和写入顺序，避免随机 UUID 恰好掩盖缺失的 tie-breaker。
+    const fixtures = [
+      { id: "note-a", pinned: 1 },
+      { id: "note-e", pinned: 0 },
+      { id: "note-b", pinned: 1 },
+      { id: "note-c", pinned: 0 },
+      { id: "note-d", pinned: 0 },
+    ];
+    await env.DB.batch(fixtures.map(({ id, pinned }, i) => env.DB.prepare(
+      `INSERT INTO notes (id, title, content, pinned, read_key, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, id, "正文", pinned, String(i).repeat(64), time, time)));
+
+    for (const order of ["created", "updated"]) {
+      const ids: string[] = [];
+      for (const offset of [0, 2, 4]) {
+        const page = await list(`?order=${order}&limit=2&offset=${offset}${view}`);
+        expect(page).toMatchObject({ total: 5, limit: 2, offset, hasMore: offset < 4 });
+        ids.push(...page.notes.map((n) => n.id));
+      }
+      expect(ids).toEqual(["note-b", "note-a", "note-e", "note-d", "note-c"]);
+      expect(new Set(ids).size).toBe(5);
+    }
   });
 });
 
@@ -231,7 +369,7 @@ describe("批量新增", () => {
     expect(data.notes).toHaveLength(2);
     expect(new Set(data.notes.map((n) => n.readKey)).size).toBe(2);
     for (const note of data.notes) {
-      expect(note.readKey).toMatch(/^[a-f0-9]{64}$/);
+      expect(note.readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
       const raw = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.readKey}`);
       expect(raw.status).toBe(200);
       expect(await raw.text()).toBe(note.content);
@@ -425,12 +563,31 @@ describe("只读 key", () => {
   it("每篇笔记自动生成独立 key，列表和详情保持一致", async () => {
     const { note } = await create({ content: "A" });
     const { note: other } = await create({ content: "B", readKey: note.readKey });
-    expect(note.readKey).toMatch(/^[a-f0-9]{64}$/);
-    expect(other.readKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(note.readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(other.readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(other.readKey).not.toBe(note.readKey);
     expect((await list()).notes.find((n) => n.id === note.id).readKey).toBe(note.readKey);
     const detail = await SELF.fetch(`${BASE}/api/notes/${note.id}`, { headers: authHeader });
     expect((await detail.json() as any).note.readKey).toBe(note.readKey);
+  });
+
+  it("已有 64 位 key 仍可访问，刷新后改为短 key 且旧地址失效", async () => {
+    const { note } = await create({ content: "旧链接正文" });
+    const oldKey = "0123456789abcdef".repeat(4);
+    await env.DB.prepare("UPDATE notes SET read_key = ? WHERE id = ?").bind(oldKey, note.id).run();
+    const oldUrl = `${BASE}/api/notes/${note.id}/raw?key=${oldKey}`;
+    const raw = await SELF.fetch(oldUrl);
+    expect(raw.status).toBe(200);
+    expect(await raw.text()).toBe(note.content);
+
+    const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/read-key`, { method: "POST", headers: authHeader });
+    expect(res.status).toBe(200);
+    const { readKey } = await res.json() as { readKey: string };
+    expect(readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect((await SELF.fetch(oldUrl)).status).toBe(401);
+    const updatedRaw = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${readKey}`);
+    expect(updatedRaw.status).toBe(200);
+    expect(await updatedRaw.text()).toBe(note.content);
   });
 
   it("无需 token，按 id 或中文别名读取原文且禁止缓存和 HTML 嗅探", async () => {
@@ -494,7 +651,7 @@ describe("只读 key", () => {
       const res = await SELF.fetch(`${BASE}/api/notes/${id}/read-key`, { method: "POST", headers: authHeader });
       expect(res.status).toBe(200);
       const { readKey } = await res.json() as { readKey: string };
-      expect(readKey).toMatch(/^[a-f0-9]{64}$/);
+      expect(readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
       expect(readKey).not.toBe(oldKey);
       expect((await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${oldKey}`)).status).toBe(401);
       const raw = await SELF.fetch(`${BASE}/api/notes/${id}/raw?key=${readKey}`);
@@ -530,6 +687,44 @@ describe("只读 key", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("");
   });
+});
+
+describe("页面直达路由", () => {
+  it("新建、详情和编辑地址无需 token 返回首页壳，不内嵌私有数据", async () => {
+    const { note } = await create({
+      title: "private-route-title-123", content: "private-route-content-456", alias: "中文别名",
+    });
+    const root = await SELF.fetch(`${BASE}/`);
+    expect(root.status).toBe(200);
+    const html = await root.text();
+    for (const path of [
+      "/notes/new",
+      `/notes/${note.id}`,
+      `/notes/${note.id}/edit`,
+      `/notes/${encodeURIComponent(note.alias)}`,
+      `/notes/${encodeURIComponent(note.alias)}/edit`,
+      "/notes/nonexistent-id",
+      "/notes/nonexistent-id/edit",
+    ]) {
+      const res = await SELF.fetch(`${BASE}${path}`);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      const body = await res.text();
+      expect(body).toBe(html);
+      expect(body).not.toContain(note.title);
+      expect(body).not.toContain(note.content);
+      expect(body).not.toContain(note.readKey);
+    }
+  });
+
+  it.each(["/unknown-page", "/notes", "/notes/id/delete", "/notes/id/edit/extra", "/api/unknown"])(
+    "未知地址仍返回 404 而非页面壳：%s", async (path) => {
+      const res = await SELF.fetch(`${BASE}${path}`, { headers: authHeader });
+      expect(res.status).toBe(404);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toEqual({ error: "not_found" });
+    },
+  );
 });
 
 describe("原始文本 /raw", () => {

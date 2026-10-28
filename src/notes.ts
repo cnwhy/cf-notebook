@@ -1,5 +1,5 @@
 import { renderMarkdown } from "./markdown";
-import type { Note, NoteRow } from "./types";
+import type { Note, NoteRow, NoteSummary, NoteSummaryRow } from "./types";
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -117,6 +117,21 @@ export function rowToNote(row: NoteRow, opts: { html?: boolean } = {}): Note {
   return note;
 }
 
+export function rowToNoteSummary(row: NoteSummaryRow): NoteSummary {
+  return {
+    id: row.id,
+    title: row.title,
+    tags: parseTags(row.tags),
+    source: row.source ?? null,
+    pinned: row.pinned === 1,
+    alias: row.alias ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    excerpt: row.excerpt,
+    contentLength: row.content_length,
+  };
+}
+
 export interface CreateInput {
   title?: string;
   content: string;
@@ -168,9 +183,11 @@ export function validateCreate(body: unknown): CreateInput {
 }
 
 export function generateReadKey(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 const INSERT_SQL = `INSERT INTO notes (id, title, content, tags, source, pinned, alias, read_key, created_at, updated_at)

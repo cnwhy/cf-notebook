@@ -12,10 +12,11 @@ import {
   normalizeAlias,
   normalizeTags,
   rowToNote,
+  rowToNoteSummary,
   validateCreate,
 } from "./notes";
 import { renderMarkdown } from "./markdown";
-import type { Env, NoteRow } from "./types";
+import type { Env, NoteRow, NoteSummaryRow } from "./types";
 import { renderIndexHtml } from "./ui";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -93,11 +94,12 @@ app.post("/api/markdown", async (c) => {
   return c.json({ html: renderMarkdown(content) });
 });
 
-/** GET /api/notes?q=&tag=&limit=&offset=&order=created|updated */
+/** GET /api/notes?q=&tag=&pinned=1&view=summary&limit=&offset=&order=created|updated */
 app.get("/api/notes", async (c) => {
   const db = c.env.DB;
   const q = c.req.query("q")?.trim() ?? "";
   const tag = c.req.query("tag")?.trim().replace(/^#/, "") ?? "";
+  const summary = c.req.query("view") === "summary";
   const limit = Math.min(Math.max(parseInt(c.req.query("limit") ?? "50", 10) || 50, 1), 200);
   const offset = Math.max(parseInt(c.req.query("offset") ?? "0", 10) || 0, 0);
   const order = c.req.query("order") === "updated" ? "updated_at" : "created_at";
@@ -114,6 +116,7 @@ app.get("/api/notes", async (c) => {
     where.push("EXISTS (SELECT 1 FROM json_each(notes.tags) AS je WHERE je.value = ?)");
     params.push(tag);
   }
+  if (c.req.query("pinned") === "1") where.push("pinned = 1");
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
   const totalRow = await db
@@ -122,16 +125,22 @@ app.get("/api/notes", async (c) => {
     .first<{ n: number }>();
   const total = totalRow?.n ?? 0;
 
-  const rows = await db
+  // 摘要不把完整正文或 read_key 拉进 Worker，也不渲染 Markdown。
+  const columns = summary
+    ? `id, title, tags, source, pinned, alias, created_at, updated_at,
+       substr(content, 1, 240) AS excerpt, length(content) AS content_length`
+    : "*";
+  const statement = db
     .prepare(
-      `SELECT * FROM notes ${whereSql}
-       ORDER BY pinned DESC, ${order} DESC
+      `SELECT ${columns} FROM notes ${whereSql}
+       ORDER BY pinned DESC, ${order} DESC, id DESC
        LIMIT ? OFFSET ?`,
     )
-    .bind(...params, limit, offset)
-    .all<NoteRow>();
+    .bind(...params, limit, offset);
 
-  const notes = (rows.results ?? []).map((row) => rowToNote(row));
+  const notes = summary
+    ? ((await statement.all<NoteSummaryRow>()).results ?? []).map(rowToNoteSummary)
+    : ((await statement.all<NoteRow>()).results ?? []).map((row) => rowToNote(row));
   return c.json({
     notes,
     total,
@@ -295,6 +304,10 @@ app.delete("/api/notes/:id", async (c) => {
 
 // 私有 Web UI（页面本身不含数据，数据接口都需要 Token）
 app.get("/", (c) => c.html(renderIndexHtml()));
+// History API 路由只返回页面壳，笔记存在性由前端调用 API 判断。
+app.get("/notes/new", (c) => c.html(renderIndexHtml()));
+app.get("/notes/:id/edit", (c) => c.html(renderIndexHtml()));
+app.get("/notes/:id", (c) => c.html(renderIndexHtml()));
 app.get("/favicon.ico", (c) => c.body(null, 204));
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));

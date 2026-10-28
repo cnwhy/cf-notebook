@@ -40,3 +40,16 @@ export interface Note {
   /** 服务端渲染好的 Markdown HTML（`/api/export` 不包含此字段） */
   html?: string;
 }
+
+/** 摘要查询只读取元数据及 SQL 计算的正文预览、字符数 */
+export interface NoteSummaryRow extends Omit<NoteRow, "content" | "read_key"> {
+  excerpt: string;
+  content_length: number;
+}
+
+/** 列表摘要，不包含全文、渲染 HTML 或只读 key */
+export interface NoteSummary extends Omit<Note, "content" | "html" | "readKey"> {
+  excerpt: string;
+  /** SQLite length(content) 返回的字符数，而非 UTF-8 字节数 */
+  contentLength: number;
+}

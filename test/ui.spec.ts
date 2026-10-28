@@ -8,17 +8,20 @@ describe("Web UI HTML", () => {
     expect(html).toContain('<meta name="robots" content="noindex, nofollow" />');
   });
 
-  it("外部资源有且只有 unpkg 上的 highlight.js", () => {
-    const urls = [...html.matchAll(/https:\/\/[^\s"'>]+/g)].map((m) => m[0]);
-    expect(urls.length).toBeGreaterThan(0);
-    for (const url of urls) {
-      expect(url.startsWith("https://unpkg.com/@highlightjs/cdn-assets@11.12.0/")).toBe(true);
-    }
+  it("外部资源仅包括固定版本的高亮、Markdown 解析和净化组件", () => {
+    const resources = [...html.matchAll(/<(?:script|link|img|iframe)[^>]*(?:src|href)="([^"]+)"[^>]*>/g)];
+    expect(resources.map((resource) => resource[1])).toEqual([
+      "https://unpkg.com/@highlightjs/cdn-assets@11.12.0/styles/github-dark.min.css",
+      "https://unpkg.com/@highlightjs/cdn-assets@11.12.0/highlight.min.js",
+      "https://unpkg.com/marked@18.0.14/lib/marked.umd.js",
+      "https://unpkg.com/dompurify@3.4.17/dist/purify.min.js",
+    ]);
+    expect(html).not.toMatch(/@import|url\(\s*["']?https?:/);
   });
 
-  it("两个 CDN 资源都固定版本、带 SRI、crossorigin 与 no-referrer", () => {
+  it("所有 CDN 资源都固定版本、带 SRI、crossorigin 与 no-referrer", () => {
     const tags = [...html.matchAll(/<(?:script|link)[^>]*unpkg\.com[^>]*>/g)].map((m) => m[0]);
-    expect(tags).toHaveLength(2);
+    expect(tags).toHaveLength(4);
     for (const tag of tags) {
       expect(tag).toMatch(/integrity="sha384-[A-Za-z0-9+/]{64}"/);
       expect(tag).toContain('crossorigin="anonymous"');
@@ -33,5 +36,46 @@ describe("Web UI HTML", () => {
     // highlightIn 必须检查 window.hljs，CDN 挂了不能让整页脚本报错
     expect(html).toContain("const hljs = window.hljs;");
     expect(html).toContain("if (!hljs || !root || !root.querySelectorAll) return;");
+  });
+
+  it("列表使用分页摘要，不插入正文或 Markdown HTML", () => {
+    const list = html.slice(html.indexOf("async function renderList("), html.indexOf("function detailView("));
+    expect(list).toContain("view:'summary'");
+    expect(list).toContain("offset:String((page-1)*pageSize)");
+    expect(list).toContain("plainExcerpt(n.excerpt)");
+    expect(list).not.toMatch(/n\.(?:content|html)\b/);
+    expect(list).toContain('class="note-row" data-route');
+    expect(list).toContain('aria-label="分页"');
+  });
+
+  it("详情、编辑拥有独立路由，并支持浏览器历史与未保存提醒", () => {
+    expect(html).toContain("history.pushState");
+    expect(html).toContain("addEventListener('popstate'");
+    expect(html).toContain("addEventListener('beforeunload'");
+    expect(html).toContain("location.pathname === '/notes/new'");
+    expect(html).toContain("'/edit\"");
+    expect(html).toContain('aria-label="笔记编辑器"');
+    expect(html).toContain('aria-label="阅读模式"');
+  });
+
+  it("编辑预览只在浏览器转换并净化 HTML，不请求渲染接口", () => {
+    const preview = html.slice(html.indexOf("function renderPreview("), html.indexOf("async function saveNote("));
+    expect(preview).toContain("new window.marked.Marked");
+    expect(preview).toContain("html:({text}) => esc(text)");
+    expect(preview).toContain("window.DOMPurify.sanitize");
+    expect(preview).toContain("box.replaceChildren(fragment)");
+    expect(preview).toContain("!window.marked || !window.DOMPurify");
+    expect(preview).not.toMatch(/\b(?:api|fetch)\(/);
+    expect(html).not.toContain("/api/markdown");
+    expect(html).not.toContain("state.preview++");
+    expect(html).toContain("renderPreview(); highlightIn(document)");
+  });
+
+  it("提供移动导航、确认弹窗和错误反馈", () => {
+    expect(html).toContain('aria-controls="sidebar"');
+    expect(html).toContain('id="confirm-dialog"');
+    expect(html).toContain('id="auth-error"');
+    expect(html).toContain('aria-live="polite"');
+    expect(html).toContain("prefers-reduced-motion");
   });
 });
