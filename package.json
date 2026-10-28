@@ -1,0 +1,31 @@
+{
+  "name": "cf-notebook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "私有的 Cloudflare Workers 笔记本，所有 Cloudflare 免费服务（Workers + D1）即可运行，通过 Token 保护的 REST API 添加/管理笔记。",
+  "scripts": {
+    "dev": "wrangler dev",
+    "start": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "types": "wrangler types",
+    "db:create": "wrangler d1 create cf_notebook",
+    "db:migrate:local": "wrangler d1 migrations apply cf_notebook --local",
+    "db:migrate:remote": "wrangler d1 migrations apply cf_notebook --remote",
+    "db:reset:local": "rm -rf .wrangler/state/v3/d1 && npm run db:migrate:local"
+  },
+  "dependencies": {
+    "hono": "^4.6.14",
+    "marked": "^18.0.14"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.22.0",
+    "@cloudflare/workers-types": "^5.20260926.1",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.0.0"
+  }
+}

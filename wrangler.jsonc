@@ -1,0 +1,36 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "cf-notebook",
+	"main": "src/index.ts",
+	"compatibility_date": "2024-11-01",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	// 部署到 workers.dev 的公开域名。数据本身由 API_TOKEN 保护（非公开）。
+	// 如需彻底隐藏，可改为绑定自有域名 + Cloudflare Access（免费额度 50 用户）。
+	"workers_dev": true,
+	"routes": [
+		{
+			"pattern": "notebook.whyoop.dpdns.org",
+			"custom_domain": true
+		}
+	],
+	"observability": {
+		"enabled": true
+	},
+	// D1 免费额度：5GB 存储 / 500万行读/天 / 10万行写/天
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "cf_notebook",
+			// 运行 `npm run db:create` 后，把输出的 database_id 填到这里
+			"database_id": "1d9214e5-8a86-4188-85cc-94e3bbf92986",
+			"migrations_dir": "migrations"
+		},
+		{
+			"binding": "cf_notebook",
+			"database_name": "cf_notebook",
+			"database_id": "1d9214e5-8a86-4188-85cc-94e3bbf92986"
+		}
+	]
+}
