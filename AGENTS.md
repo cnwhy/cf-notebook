@@ -20,8 +20,7 @@ src/
   types.ts   Env / NoteRow / Note 类型定义
   ui.ts      renderIndexHtml() —— 整页单文件 HTML + CSS + 原生 JS Web UI
 migrations/
-  0001_init.sql   notes 表结构（id/title/content/tags/source/pinned/created_at/updated_at）+ 索引
-  0002_alias.sql  新增 alias 列 + 非空别名的部分唯一索引
+  0001_init.sql   完整 notes 表结构（含 alias/read_key）+ 索引
 test/
   api.spec.ts            接口集成测试（SELF.fetch 打真实 Worker + 真实 D1）
   markdown.spec.ts       Markdown 渲染语法与 XSS 用例
