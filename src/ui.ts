@@ -97,6 +97,9 @@ export function renderIndexHtml(): string {
     if (!hljs || !root || !root.querySelectorAll) return;
     root.querySelectorAll('pre code:not([data-highlighted])').forEach((el) => { hljs.highlightElement(el); });
   }
+  const SAFE_TAGS = ['p','div','span','b','strong','i','em','u','s','del','mark','sub','sup','h1','h2','h3','h4','h5','h6','ul','ol','li','blockquote','pre','code','table','thead','tbody','tr','th','td','a','img','details','summary','hr','br','figure','figcaption','kbd','samp','var','cite','abbr','small','q','dl','dt','dd'];
+  const SAFE_ATTR = ['href','src','alt','title','class','width','height','colspan','rowspan','start','type'];
+  const DOMPURIFY_CONFIG = { ALLOWED_TAGS: SAFE_TAGS, ALLOWED_ATTR: SAFE_ATTR };
   async function api(path, opts = {}) {
     const token = state.token;
     const res = await fetch(path, {...opts, headers:{'Content-Type':'application/json', Authorization:'Bearer ' + token}});
@@ -172,14 +175,49 @@ export function renderIndexHtml(): string {
   }
   function detailView(n) {
     $('#breadcrumb').textContent = n.title || '笔记详情'; document.title = (n.title || '无标题笔记') + ' · Notebook';
-    $('#main').innerHTML = '<div class="page detail-page"><div class="detail-toolbar"><a class="back-link" data-route data-restore href="' + esc(state.lastList) + '">' + icon('arrowLeft') + '返回列表</a><div class="actions"><button class="btn subtle" data-action="copy">' + icon('copy') + '复制</button><a data-route href="' + noteUrl(n.id) + '/edit" class="btn primary">' + icon('edit') + '编辑笔记</a><details class="menu"><summary class="icon-btn" aria-label="更多操作" title="更多操作">' + icon('more') + '</summary><div class="menu-panel"><button data-action="pin">' + icon('pin') + (n.pinned ? '取消置顶' : '置顶笔记') + '</button><button data-action="share">' + icon('link') + '复制只读文本地址</button><button data-action="refreshKey">' + icon('refresh') + '刷新只读密钥</button><button class="danger" data-action="delete">' + icon('trash') + '删除笔记</button></div></details></div></div><article class="detail-paper"><header class="detail-header"><div class="eyebrow">' + icon(n.pinned ? 'pin' : 'file') + (n.pinned ? 'PINNED NOTE · 置顶笔记' : 'A PAGE OF THOUGHTS') + '</div><h1>' + esc(n.title || '无标题笔记') + '</h1><div class="detail-meta"><span>创建于 ' + esc(date(n.createdAt,true)) + '</span><span>更新于 ' + esc(date(n.updatedAt,true)) + '</span>' + (n.alias ? '<span>@' + esc(n.alias) + '</span>' : '') + '</div>' + (n.tags.length ? '<div class="detail-tags">' + n.tags.map((t) => '<a data-route class="tag" href="/?tag=' + esc(encodeURIComponent(t)) + '"># ' + esc(t) + '</a>').join('') + '</div>' : '') + '</header><div class="detail-tabs" role="group" aria-label="阅读模式"><button class="tab active" data-action="rendered" aria-pressed="true">阅读</button><button class="tab" data-action="raw" aria-pressed="false">Markdown 原文</button><span class="reading-time">' + n.content.length.toLocaleString('zh-CN') + ' 字符</span></div><div id="note-content" class="markdown"></div><footer class="detail-bottom"><span>' + (n.source ? '来源 · ' + esc(n.source) : '记录于我的私人笔记本') + '</span><span>每一次记录，都是一次积累。</span></footer></article>' + footer() + '</div>';
+    $('#main').innerHTML = '<div class="page detail-page"><div class="detail-toolbar"><a class="back-link" data-route data-restore href="' + esc(state.lastList) + '">' + icon('arrowLeft') + '返回列表</a><div class="actions"><button class="btn subtle" data-action="copy">' + icon('copy') + '复制</button><a data-route href="' + noteUrl(n.id) + '/edit" class="btn primary">' + icon('edit') + '编辑笔记</a><details class="menu"><summary class="icon-btn" aria-label="更多操作" title="更多操作">' + icon('more') + '</summary><div class="menu-panel"><button data-action="pin">' + icon('pin') + (n.pinned ? '取消置顶' : '置顶笔记') + '</button><button data-action="share">' + icon('link') + '复制只读文本地址</button><button data-action="refreshKey">' + icon('refresh') + '刷新只读密钥</button><button class="danger" data-action="delete">' + icon('trash') + '删除笔记</button></div></details></div></div><article class="detail-paper"><header class="detail-header"><div class="eyebrow">' + icon(n.pinned ? 'pin' : 'file') + (n.pinned ? 'PINNED NOTE · 置顶笔记' : 'A PAGE OF THOUGHTS') + '</div><h1>' + esc(n.title || '无标题笔记') + '</h1><div class="detail-meta"><span>创建于 ' + esc(date(n.createdAt,true)) + '</span><span>更新于 ' + esc(date(n.updatedAt,true)) + '</span>' + (n.alias ? '<span>@' + esc(n.alias) + '</span>' : '') + '</div>' + (n.tags.length ? '<div class="detail-tags">' + n.tags.map((t) => '<a data-route class="tag" href="/?tag=' + esc(encodeURIComponent(t)) + '"># ' + esc(t) + '</a>').join('') + '</div>' : '') + '</header><div class="detail-tabs" role="group" aria-label="阅读模式"><button class="tab active" data-action="rendered" aria-pressed="true">阅读</button><button class="tab" data-action="raw" aria-pressed="false">原文</button><span class="reading-time">' + n.content.length.toLocaleString('zh-CN') + ' 字符</span></div><div id="note-content" class="markdown"></div><footer class="detail-bottom"><span>' + (n.source ? '来源 · ' + esc(n.source) : '记录于我的私人笔记本') + '</span><span>每一次记录，都是一次积累。</span></footer></article>' + footer() + '</div>';
     showContent(false);
+  }
+  function noteLang(title) {
+    const m = /\.([A-Za-z0-9_+-]+)$/.exec(String(title || ''));
+    if (!m) return '';
+    const lang = m[1].toLowerCase();
+    return (lang === 'md' || lang === 'markdown') ? '' : lang;
+  }
+  function codeBlockHtml(text, lang) {
+    const code = document.createElement('code');
+    code.className = 'language-' + lang;
+    code.textContent = text || '';
+    const pre = document.createElement('pre');
+    pre.appendChild(code);
+    return pre.outerHTML;
+  }
+  function renderHtmlFrame(box, html) {
+    const frame = document.createElement('iframe');
+    frame.className = 'html-note-frame';
+    frame.setAttribute('title', 'HTML 笔记预览');
+    frame.style.cssText = 'width:100%;border:0;display:block;min-height:60vh;background:transparent';
+    frame.srcdoc = html || '';
+    frame.addEventListener('load', () => {
+      try {
+        const doc = frame.contentDocument;
+        const height = doc && doc.documentElement ? doc.documentElement.scrollHeight : 0;
+        if(height > 0) frame.style.height = height + 'px';
+      } catch (e) { /* 读取内容高度失败时保留 min-height:60vh 兜底 */ }
+    });
+    box.replaceChildren(frame);
   }
   function showContent(raw) {
     const box = $('#note-content'); if(!box || !state.note) return;
     box.className = raw ? 'raw-content' : 'markdown';
     if(raw) box.textContent = state.note.content || '这篇笔记还没有正文。';
-    else { box.innerHTML = state.note.html || '<p class="muted">这篇笔记还没有正文，点击「编辑笔记」开始书写。</p>'; highlightIn(box); }
+    else {
+      const lang = noteLang(state.note.title);
+      if(lang === 'html' || lang === 'htm') { renderHtmlFrame(box, state.note.content); }
+      else if(lang) { box.innerHTML = codeBlockHtml(state.note.content, lang); highlightIn(box); }
+      else if(window.DOMPurify) { box.innerHTML = window.DOMPurify.sanitize(state.note.html || '<p class="muted">这篇笔记还没有正文，点击「编辑笔记」开始书写。</p>', DOMPURIFY_CONFIG); highlightIn(box); }
+      else { box.textContent = state.note.content || '这篇笔记还没有正文。'; }
+    }
     document.querySelectorAll('.detail-tabs .tab').forEach((button) => { const active = (button.dataset.action === 'raw') === raw; button.classList.toggle('active',active); button.setAttribute('aria-pressed',String(active)); });
   }
   function editorView(n) {
@@ -199,8 +237,10 @@ export function renderIndexHtml(): string {
     if(new TextEncoder().encode(value).length > 100000) { box.textContent = '正文超过 100,000 字节，请缩短后预览和保存。'; return; }
     if(!window.marked || !window.DOMPurify) { box.textContent = '本地预览组件尚未加载，请联网刷新；仍可编辑和保存笔记。'; return; }
     try {
-      if(!previewMarkdown) previewMarkdown = new window.marked.Marked({gfm:true,breaks:true,renderer:{html:({text}) => esc(text)}});
-      const fragment = window.DOMPurify.sanitize(previewMarkdown.parse(value,{async:false}),{USE_PROFILES:{html:true},RETURN_DOM_FRAGMENT:true});
+      const lang = noteLang($('#title').value);
+      if(lang) { box.innerHTML = codeBlockHtml(value, lang); highlightIn(box); return; }
+      if(!previewMarkdown) previewMarkdown = new window.marked.Marked({gfm:true,breaks:true,renderer:{html:({text}) => text}});
+      const fragment = window.DOMPurify.sanitize(previewMarkdown.parse(value,{async:false}),{...DOMPURIFY_CONFIG,RETURN_DOM_FRAGMENT:true});
       fragment.querySelectorAll('a').forEach((el) => { el.target = '_blank'; el.rel = 'noopener noreferrer nofollow'; });
       fragment.querySelectorAll('img').forEach((el) => { el.loading = 'lazy'; el.referrerPolicy = 'no-referrer'; });
       box.replaceChildren(fragment); highlightIn(box);
