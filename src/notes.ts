@@ -1,4 +1,3 @@
-import { renderMarkdown } from "./markdown";
 import type { Note, NoteRow, NoteSummary, NoteSummaryRow } from "./types";
 
 export class HttpError extends Error {
@@ -99,7 +98,7 @@ function parseTags(json: string): string[] {
   }
 }
 
-export function rowToNote(row: NoteRow, opts: { html?: boolean } = {}): Note {
+export function rowToNote(row: NoteRow): Note {
   const note: Note = {
     id: row.id,
     title: row.title,
@@ -112,8 +111,6 @@ export function rowToNote(row: NoteRow, opts: { html?: boolean } = {}): Note {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-  // 默认附带服务端渲染好的 HTML；/api/export 这类备份场景可以关掉
-  if (opts.html !== false) note.html = renderMarkdown(row.content);
   return note;
 }
 

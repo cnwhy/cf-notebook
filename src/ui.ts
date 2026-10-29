@@ -251,6 +251,16 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
     if(isHtmlNote(state.note)) { openHtmlOriginal(); return; }
     setImmersive(!state.immersive);
   }
+  let previewMarkdown;
+  // 浏览器端唯一的 Markdown 渲染入口：marked 解析 + DOMPurify 白名单，并补齐外链/图片属性
+  function markdownFragment(value) {
+    if(!window.marked || !window.DOMPurify) return null;
+    if(!previewMarkdown) previewMarkdown = new window.marked.Marked({gfm:true,breaks:true,renderer:{html:({text}) => text}});
+    const fragment = window.DOMPurify.sanitize(previewMarkdown.parse(value,{async:false}),{...DOMPURIFY_CONFIG,RETURN_DOM_FRAGMENT:true});
+    fragment.querySelectorAll('a').forEach((el) => { el.target = '_blank'; el.rel = 'noopener noreferrer nofollow'; });
+    fragment.querySelectorAll('img').forEach((el) => { el.loading = 'lazy'; el.referrerPolicy = 'no-referrer'; });
+    return fragment;
+  }
   function showContent(raw) {
     const box = $('#note-content'); if(!box || !state.note) return;
     box.className = raw ? 'raw-content' : 'markdown';
@@ -259,8 +269,12 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
       const lang = noteLang(state.note.title);
       if(lang === 'html' || lang === 'htm') { renderHtmlFrame(box, state.note.content); }
       else if(lang) { box.innerHTML = codeBlockHtml(state.note.content, lang); highlightIn(box); }
-      else if(window.DOMPurify) { box.innerHTML = window.DOMPurify.sanitize(state.note.html || '<p class="muted">这篇笔记还没有正文，点击「编辑笔记」开始书写。</p>', DOMPURIFY_CONFIG); highlightIn(box); }
-      else { box.textContent = state.note.content || '这篇笔记还没有正文。'; }
+      else {
+        const text = state.note.content || '';
+        const fragment = text.trim() ? markdownFragment(text) : null;
+        if(fragment) { box.replaceChildren(fragment); highlightIn(box); }
+        else { box.textContent = text || '这篇笔记还没有正文，点击「编辑笔记」开始书写。'; }
+      }
     }
     document.querySelectorAll('.detail-tabs .tab').forEach((button) => { const active = (button.dataset.action === 'raw') === raw; button.classList.toggle('active',active); button.setAttribute('aria-pressed',String(active)); });
   }
@@ -273,7 +287,6 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
   }
   function updateCount() { if($('#char-count')) $('#char-count').textContent = $('#content').value.length.toLocaleString('zh-CN') + ' 字符'; }
   function editorChanged() { state.dirty = true; $('#save-state').textContent = '有未保存的修改'; updateCount(); clearTimeout(state.previewTimer); if(state.livePreview) state.previewTimer = setTimeout(renderPreview,120); }
-  let previewMarkdown;
   function renderPreview() {
     const box = $('#preview'); if(!box || !state.livePreview) return;
     const value = $('#content').value;
@@ -283,10 +296,7 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
     try {
       const lang = noteLang($('#title').value);
       if(lang) { box.innerHTML = codeBlockHtml(value, lang); highlightIn(box); return; }
-      if(!previewMarkdown) previewMarkdown = new window.marked.Marked({gfm:true,breaks:true,renderer:{html:({text}) => text}});
-      const fragment = window.DOMPurify.sanitize(previewMarkdown.parse(value,{async:false}),{...DOMPURIFY_CONFIG,RETURN_DOM_FRAGMENT:true});
-      fragment.querySelectorAll('a').forEach((el) => { el.target = '_blank'; el.rel = 'noopener noreferrer nofollow'; });
-      fragment.querySelectorAll('img').forEach((el) => { el.loading = 'lazy'; el.referrerPolicy = 'no-referrer'; });
+      const fragment = markdownFragment(value);
       box.replaceChildren(fragment); highlightIn(box);
     } catch(e) { box.textContent = '预览失败：' + e.message; }
   }

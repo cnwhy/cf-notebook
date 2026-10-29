@@ -60,12 +60,19 @@ describe("Web UI HTML", () => {
 
   it("编辑预览只在浏览器转换并净化 HTML，不请求渲染接口", () => {
     const preview = html.slice(html.indexOf("function renderPreview("), html.indexOf("async function saveNote("));
-    expect(preview).toContain("new window.marked.Marked");
-    expect(preview).toContain("html:({text}) => esc(text)");
-    expect(preview).toContain("window.DOMPurify.sanitize");
+    expect(preview).toContain("markdownFragment(value)");
     expect(preview).toContain("box.replaceChildren(fragment)");
     expect(preview).toContain("!window.marked || !window.DOMPurify");
     expect(preview).not.toMatch(/\b(?:api|fetch)\(/);
+    // 共用渲染函数：marked 解析 + DOMPurify 白名单，原始 HTML 标签按文本放行
+    expect(html).toContain("function markdownFragment(value)");
+    expect(html).toContain("new window.marked.Marked");
+    expect(html).toContain("html:({text}) => text");
+    expect(html).not.toContain("html:({text}) => esc(text)");
+    expect(html).toContain("window.DOMPurify.sanitize(");
+    // 详情页 Markdown 分支不再读取服务端派生的 html 字段
+    expect(html).not.toContain("state.note.html");
+    expect(html).not.toContain("note.html");
     expect(html).not.toContain("/api/markdown");
     expect(html).not.toContain("state.preview++");
     expect(html).toContain("renderPreview(); highlightIn(document)");

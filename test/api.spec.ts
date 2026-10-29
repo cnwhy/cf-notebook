@@ -192,7 +192,7 @@ describe("列表摘要", () => {
       offset: 0,
       hasMore: false,
     });
-    for (const field of ["content", "html", "readKey", "read_key"]) {
+    for (const field of ["content", "readKey", "read_key"]) {
       expect(data.notes[0]).not.toHaveProperty(field);
     }
     expect((await list()).notes).toEqual([note]);
@@ -212,7 +212,6 @@ describe("列表摘要", () => {
     expect(data.notes[0].excerpt).not.toContain("only-tail-keyword");
     expect(data.notes[0].contentLength).toBe(Array.from(content).length);
     expect(data.notes[0]).not.toHaveProperty("content");
-    expect(data.notes[0]).not.toHaveProperty("html");
     expect(data.notes[0]).not.toHaveProperty("readKey");
     expect((await list("?q=only-tail-keyword")).notes).toEqual([note]);
   });
@@ -399,51 +398,28 @@ describe("批量新增", () => {
   });
 });
 
-describe("Markdown 渲染", () => {
-  it("新建/详情返回渲染后的 html", async () => {
+describe("Markdown 渲染已下放到浏览器", () => {
+  it("笔记对象不再包含派生的 html 字段（详情、列表、导出）", async () => {
     const { note } = await create({ content: "# 标题\n\n**粗体**" });
-    expect(note.html).toContain("<h1>标题</h1>");
+    expect(note).not.toHaveProperty("html");
 
     const res = await SELF.fetch(`${BASE}/api/notes/${note.id}`, { headers: authHeader });
-    const data = (await res.json()) as { note: { html: string; content: string } };
-    expect(data.note.html).toContain("<strong>粗体</strong>");
-    expect(data.note.content).toBe("# 标题\n\n**粗体**"); // 原文仍保留
+    const detail = (await res.json()) as { note: { content: string } & Record<string, unknown> };
+    expect(detail.note).not.toHaveProperty("html");
+    expect(detail.note.content).toBe("# 标题\n\n**粗体**"); // 原文仍保留
+
+    const listed = await list();
+    expect(listed.notes[0]).not.toHaveProperty("html");
+
+    const exported = await SELF.fetch(`${BASE}/api/export`, { headers: authHeader });
+    const data = (await exported.json()) as { notes: Record<string, unknown>[] };
+    expect(data.notes[0]).not.toHaveProperty("html");
   });
 
-  it("列表也带 html", async () => {
-    await create({ content: "## 二级标题" });
-    const data = await list();
-    expect(data.notes[0].html).toContain("<h2>二级标题</h2>");
-  });
-
-  it("导出为保持备份紧凑，不带 html", async () => {
-    await create({ content: "# 标题" });
-    const res = await SELF.fetch(`${BASE}/api/export`, { headers: authHeader });
-    const data = (await res.json()) as { notes: { html?: string; content: string }[] };
-    expect(data.notes[0].html).toBeUndefined();
-    expect(data.notes[0].content).toBe("# 标题");
-  });
-
-  it("POST /api/markdown 只渲染不落库", async () => {
-    const res = await SELF.fetch(`${BASE}/api/markdown`, {
-      method: "POST",
-      ...json({ content: "- a\n- b" }),
-    });
-    expect(res.status).toBe(200);
-    const data = (await res.json()) as { html: string };
-    expect(data.html).toContain("<ul>");
-
-    const { total } = await list();
-    expect(total).toBe(0);
-  });
-
-  it("POST /api/markdown 需要鉴权", async () => {
-    const res = await SELF.fetch(`${BASE}/api/markdown`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: "# hi" }),
-    });
-    expect(res.status).toBe(401);
+  it("POST /api/markdown 已移除，返回 404 且不落库", async () => {
+    const res = await SELF.fetch(`${BASE}/api/markdown`, { method: "POST", ...json({ content: "- a\n- b" }) });
+    expect(res.status).toBe(404);
+    expect((await list()).total).toBe(0);
   });
 });
 
@@ -625,7 +601,6 @@ describe("只读 key", () => {
       ["GET", "/api/export"],
       ["POST", "/api/notes"],
       ["POST", "/api/notes/bulk"],
-      ["POST", "/api/markdown"],
       ["PATCH", `/api/notes/${note.id}`],
       ["DELETE", `/api/notes/${note.id}`],
       ["POST", `/api/notes/${note.id}/read-key`],

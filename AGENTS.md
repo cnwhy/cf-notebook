@@ -7,7 +7,7 @@
 - **类型**: TypeScript + Hono + Wrangler (Cloudflare Workers)
 - **存储**: D1 (SQLite)，笔记的 `tags` 字段以 JSON 数组字符串存于单列
 - **鉴权**: 服务端常量时间比较，Token 仅保存在浏览器 `localStorage`（页面不含数据，已加 `noindex`）
-- **依赖**: `hono` + `marked`（运行时；marked 只用于服务端渲染 Markdown）；highlight.js 走 CDN，**不打包进 Worker**；dev: `@cloudflare/workers-types`, `typescript`, `vitest` + `@cloudflare/vitest-pool-workers`, `wrangler`
+- **依赖**: `hono`（Worker 侧唯一的运行时依赖）；Markdown 渲染用的 `marked`、`dompurify` 与 `highlight.js` 全部走 unpkg CDN，**不打包进 Worker**；dev: `@cloudflare/workers-types`, `typescript`, `vitest` + `@cloudflare/vitest-pool-workers`, `wrangler`
 
 ## 目录结构
 
@@ -15,7 +15,6 @@
 src/
   index.ts    Hono 路由：CORS/鉴权中间件 + 全部 /api/* 接口 + "/" 静态页面
   notes.ts    笔记业务逻辑：validateCreate / normalizeTags / normalizeAlias / LIMITS / assertWithinLimits / insertNote / buildInsertStatement / findNoteByKey / rowToNote、HttpError
-  markdown.ts renderMarkdown / safeUrl —— marked + 白名单 renderer，把 Markdown 渲染成 HTML（原始 HTML 标签原样输出，消毒交给前端 DOMPurify 白名单）
   auth.ts    Token 提取（Bearer / X-API-Token / ?token）+ timingSafeEqual
   types.ts   Env / NoteRow / Note 类型定义
   ui.ts      renderIndexHtml() —— 整页单文件 HTML + CSS + 原生 JS Web UI
@@ -23,7 +22,6 @@ migrations/
   0001_init.sql   完整 notes 表结构（含 alias/read_key）+ 索引
 test/
   api.spec.ts            接口集成测试（SELF.fetch 打真实 Worker + 真实 D1）
-  markdown.spec.ts       Markdown 渲染语法与 XSS 用例
   ui.spec.ts             断言页面外部资源只有 unpkg 的 highlight.js 且带 SRI
   apply-migrations.ts    测试启动时把 migrations/ 应用到本地 D1
 vitest.config.ts         vitest + @cloudflare/vitest-pool-workers（在 Miniflare 的 Workers runtime 里跑）
@@ -90,19 +88,18 @@ X-API-Token: <API_TOKEN>
 | DELETE | `/api/notes/:id` | 删除（204，`:id` 可为 id 或别名） |
 | GET | `/api/tags` | 标签及出现次数，按 count desc |
 | GET | `/api/export?limit=` | 导出笔记 JSON（备份），默认/最大 10000 条，超出时 `truncated: true` |
-| POST | `/api/markdown` | 只渲染 Markdown 不落库（编辑器预览），返回 `{html}` |
 | GET | `/api/health` | 健康检查，无需 Token |
 
 ### 数据模型 (Note)
 
 ```ts
-{ id, title, content, html, tags: string[], source: string|null, pinned: boolean, alias: string|null, createdAt, updatedAt }
+{ id, title, content, tags: string[], source: string|null, pinned: boolean, alias: string|null, createdAt, updatedAt }
 ```
 
 - `alias`: 可选别名，全局唯一（`null` 表示没有）；所有 `/api/notes/:id` 接口可直接用别名代替 id，别名重复返回 409
 - `tags`: 数组或逗号分隔字符串均可输入；归一化后去重、strip `#`、单标签 ≤64 字符、最多 32 个（见 `normalizeTags`）
 - `title`: 留空时自动取 content 首行非空文本
-- `html`: 服务端用 marked 渲染好的 HTML（原始 HTML 标签原样放行），**前端不可直接 `innerHTML`**，必须经 DOMPurify 白名单消毒后插入；`.html` / `.htm` 笔记的详情页改用 `iframe` 渲染 `content` 原文，不经过该字段（`/api/export` 不返回该字段，保持备份紧凑）
+- 渲染：接口只返回 Markdown 原文 `content`，**没有任何服务端派生的 HTML 字段**；HTML 一律由浏览器端 marked + DOMPurify 渲染（见下节）
 - 列表排序：`ORDER BY pinned DESC, <order> DESC`
 - **输入上限**（见 `src/notes.ts` 的 `LIMITS`）：`content` ≤ 100000 字节（超出 413）、`title` ≤ 512 字符、`source` ≤ 200 字符、`alias` ≤ 64 字符（且不能含空白或 `/ ? #`）；`createdAt` 必须是可解析的时间字符串
 - **搜索/标签**：`q` 走 `LIKE ... ESCAPE '\'`，用户输入的 `%` `_` 当字面量；`tag` 用 `json_each` 做**精确**匹配，避免 `foo` 命中 `foobar`
@@ -119,21 +116,27 @@ X-API-Token: <API_TOKEN>
 工具栏图标是 `icons` 里的内联 SVG：`expand` 四角向外、`collapse` 四角向内，两者互为镜像，
 path 全部落在 0–24 的 viewBox 内（`collapse` 曾因相对坐标累积越界而显示异常，已修正）。
 
-## Markdown 渲染（`src/markdown.ts`）
+## Markdown 渲染（浏览器端）
 
-在 **服务端**用 `marked` 渲染（gfm + breaks），结果放在 `Note.html`。安全模型分三层：
+服务端**只存 Markdown 原文**，不做任何渲染。渲染全部在浏览器完成，唯一入口是 `src/ui.ts` 里的
+`markdownFragment(value)`（详情页阅读态与编辑器实时预览共用）：
 
-- `html` token **原样放行**：markdown 里嵌入的 `<b>` / `<i>` / `<table>` / `<details>` 等会正常渲染，不再被转义成文本；
-- `link` / `image` renderer 的 href 过 `safeUrl()`，只放行 `http/https/mailto/tel` 与相对路径/锚点，
-  `javascript:` / `data:` 等降级为纯文本；链接文字、`title` / `alt` 仍走 `escapeHtml()`；
-- 其余 token 用 marked 默认 renderer，它会对文本做转义。
+1. `new window.marked.Marked({gfm:true,breaks:true,renderer:{html:({text}) => text}})` 解析 —— `html` token
+   原样放行，所以 markdown 里嵌入的 `<b>` / `<i>` / `<table>` / `<details>` 会正常渲染，而不是被转义成文本；
+2. `window.DOMPurify.sanitize(..., {...DOMPURIFY_CONFIG, RETURN_DOM_FRAGMENT:true})` —— **DOMPurify 是唯一消毒层**，
+   白名单来自 `SAFE_TAGS` / `SAFE_ATTR` → `DOMPURIFY_CONFIG` 的 `ALLOWED_TAGS` / `ALLOWED_ATTR`，
+   `on*` 事件属性与 `javascript:` / `data:` 协议由 DOMPurify 默认拦截；
+3. 返回的 DocumentFragment 再补齐 `a[target=_blank][rel="noopener noreferrer nofollow"]` 与
+   `img[loading=lazy][referrerpolicy=no-referrer]`，然后交给 `replaceChildren` 插入。
 
-**因此 `html` 字段不能再直接 `innerHTML`**：前端必须先经 DOMPurify 按白名单消毒
-（`src/ui.ts` 的 `SAFE_TAGS` / `SAFE_ATTR` → `DOMPURIFY_CONFIG` 里的 `ALLOWED_TAGS` / `ALLOWED_ATTR`），
-`on*` 事件属性与 `javascript:` 协议由 DOMPurify 默认拦截；DOMPurify 未加载时降级为纯文本展示。
-唯一例外是 `.html` / `.htm` 笔记（见下节），那类内容按「用户自己写的完整 HTML 文档」处理，不做消毒。
+降级：`window.marked` 或 `window.DOMPurify` 任一未加载时 `markdownFragment()` 返回 `null`，调用方退回
+`textContent` 纯文本展示，不会出现「未消毒 HTML 直接上屏」。
 
-修改这部分后请跑 `npm test`（`test/markdown.spec.ts` 覆盖了各类 XSS 输入）。
+例外：`.html` / `.htm` 笔记（见下节）按「用户自己写的完整 HTML 文档」处理，用 `iframe(srcdoc)` / Blob URL
+渲染原文，**不做消毒**。
+
+因为渲染在浏览器，`npm test` 只覆盖接口层（不再有服务端 Markdown 用例）；前端渲染的回归靠 `test/ui.spec.ts`
+对页面内联脚本的断言（共用函数存在、不请求渲染接口、不读 `note.html`）。
 
 ### 按标题扩展名渲染（`noteLang`）
 
@@ -141,7 +144,7 @@ path 全部落在 0–24 的 viewBox 内（`collapse` 曾因相对坐标累积�
 
 | 扩展名 | 详情页渲染方式 |
 | --- | --- |
-| `.md` / `.markdown` / 无 | 默认 Markdown：`DOMPurify.sanitize(Note.html)` 后插入，不再套代码块 |
+| `.md` / `.markdown` / 无 | 默认 Markdown：浏览器端 `marked` 渲染 + `DOMPurify` 白名单消毒后插入（`markdownFragment()`），不再套代码块 |
 | `.html` / `.htm` | `iframe` + `srcdoc` 直接渲染 `Note.content` 原文，**不做任何过滤消毒**；`load` 后按 `contentDocument` 的 `scrollHeight` 自适应高度，读取失败兜底 `min-height:60vh` |
 | 其他（`.py` / `.json` / `.sql` …） | `codeBlockHtml()` 生成 `<pre><code class="language-xxx">`（用 `textContent` 赋值自动转义）+ highlight.js 着色 |
 
@@ -151,7 +154,7 @@ path 全部落在 0–24 的 viewBox 内（`collapse` 曾因相对坐标累积�
 
 代码高亮走客户端：页面从 unpkg 加载 `@highlightjs/cdn-assets`（固定精确版本 + SRI `integrity` +
 `crossorigin` + `referrerpolicy="no-referrer"`），约 129KB JS + 1.3KB CSS。除它之外页面还从同一个 unpkg
-加载 `marked`（编辑器预览用）与 `dompurify`（HTML 消毒用），一共 4 个外部资源，全部固定版本 + SRI。
+加载 `marked`（Markdown 渲染）与 `dompurify`（唯一消毒层），一共 4 个外部资源，全部固定版本 + SRI。
 
 - CDN 不可用或 SRI 校验失败时，`highlightIn()` 拿不到 `window.hljs` 会直接跳过，代码块退化为无着色的等宽文本，其它功能不受影响。
 - 调用点：`renderList()` 渲染后、「原文/预览」切回渲染态时、编辑器预览后、以及 `DOMContentLoaded`（补救首帧）。
@@ -163,10 +166,10 @@ path 全部落在 0–24 的 viewBox 内（`collapse` 曾因相对坐标累积�
 
 - Token 保护所有 `/api` 接口（健康检查除外）
 - 跨域默认关闭：不下发任何 CORS 头；需要浏览器扩展等跨域前端时用 `ALLOWED_ORIGINS`（逗号分隔白名单）显式放行
-- Markdown 输出在服务端做协议白名单（`link` / `image` 经 `safeUrl`）与文本转义，外链带 `rel="noopener noreferrer nofollow"`，图片带 `referrerpolicy="no-referrer"`；原始 HTML 标签**不再转义**，改由前端 DOMPurify 白名单（`SAFE_TAGS` / `SAFE_ATTR`）消毒后再插入 DOM
+- Markdown 全部在浏览器渲染：`marked` 生成的 HTML 必过 DOMPurify 白名单（`SAFE_TAGS` / `SAFE_ATTR`）消毒后才插入 DOM，外链带 `rel="noopener noreferrer nofollow"`，图片带 `referrerpolicy="no-referrer"`；服务端不接收、不产出任何 HTML
 - 例外：标题为 `.html` / `.htm` 的笔记按「可信的完整 HTML 文档」处理，详情页用 `iframe(srcdoc)`、新标签页用 Blob URL 渲染，**不做过滤消毒**。这类内容只能由笔记主人自己写入，不要粘贴不可信来源的 HTML
 - 新标签页渲染：`new Blob([content],{type:'text/html;charset=utf-8'})` + `window.open`，打开后把 `win.opener` 置空（新页面拿不到本页 `window`），60 秒后 `revokeObjectURL`，被弹窗拦截时提示并回滚 URL
-- 语法高亮、编辑器预览与 HTML 消毒都会向 unpkg 请求 JS/CSS（暴露访问者 IP；已用 `no-referrer` 去掉 Referer）。这些脚本以页面权限运行、**能读到 `localStorage` 里的 Token**，因此用固定版本 + SRI 锁死内容；若要彻底消除外部请求，删掉 `src/ui.ts` 里那 4 个 `<link>` / `<script>` 标签即可（自动降级：高亮退化为等宽文本、编辑器预览不可用、Markdown 里的 HTML 降级为纯文本，`.html` / `.htm` 的 iframe 渲染不受影响）
+- 语法高亮、编辑器预览与 HTML 消毒都会向 unpkg 请求 JS/CSS（暴露访问者 IP；已用 `no-referrer` 去掉 Referer）。这些脚本以页面权限运行、**能读到 `localStorage` 里的 Token**，因此用固定版本 + SRI 锁死内容；若要彻底消除外部请求，删掉 `src/ui.ts` 里那 4 个 `<link>` / `<script>` 标签即可（自动降级：高亮退化为等宽文本、Markdown 渲染与编辑器预览不可用、笔记正文降级为纯文本展示，`.html` / `.htm` 的 iframe 渲染不受影响）
 - 页面 `noindex, nofollow`，不含任何笔记数据
 - 建议：绑定自有域名 + Cloudflare Zero Trust Access（免费版最多 50 用户），让页面本身也受限访问
 - `.dev.vars`、`.wrangler/` 已被 `.gitignore` 忽略

@@ -57,8 +57,9 @@ npm run dev                       # http://localhost:8787
 Token 只保存在浏览器 localStorage，页面本身不含任何数据（已加 `noindex`）。
 
 笔记内容默认按 Markdown 渲染（标题、列表、代码块、表格、待办清单、引用等），每张卡片可以「原文 / 预览」切换，
-编辑器里也有「预览」按钮。Markdown 在服务端渲染，`javascript:` 等危险协议会被挡掉；原始 HTML 标签
-（`<b>` / `<table>` / `<details>` 等）会保留下来，再由浏览器端按 DOMPurify 白名单消毒后显示。
+编辑器里也有「预览」按钮。Markdown 完全在**浏览器**里渲染（服务端只存原文，不返回任何 HTML）：页面用
+`marked` 解析后，必须经 `DOMPurify` 白名单消毒才插入页面，`javascript:` 等危险协议与 `on*` 事件属性会被拦掉；
+原始 HTML 标签（`<b>` / `<table>` / `<details>` 等）保留渲染。DOMPurify 是唯一的消毒层。
 
 详情页按标题末尾的扩展名选择渲染方式：
 
@@ -73,9 +74,9 @@ Token 只保存在浏览器 localStorage，页面本身不含任何数据（已�
 正文居中收窄到 820px、字号放大到 17px），再次点击或按 `Esc` 退出。
 
 代码块的**语法高亮**由浏览器从 unpkg 加载 highlight.js（`@highlightjs/cdn-assets`，固定版本 + SRI 完整性校验）。
-同一个 CDN 上还加载了 `marked`（编辑器预览）与 `dompurify`（HTML 消毒），页面一共 4 个外部请求，
+同一个 CDN 上还加载了 `marked`（Markdown 渲染）与 `dompurify`（唯一消毒层），页面一共 4 个外部请求，
 都会向 unpkg 暴露访问者 IP。若你不希望有任何外部请求，删掉 `src/ui.ts` 里那 4 个 `<link>` / `<script>`
-标签即可 —— 代码块退化成无着色的等宽文本、编辑器预览不可用、Markdown 里的 HTML 降级为纯文本展示，
+标签即可 —— 代码块退化成无着色的等宽文本、Markdown 渲染与编辑器预览不可用（笔记正文降级为纯文本展示），
 `.html` / `.htm` 笔记的 iframe 渲染不受影响。
 
 ## 六、API 用法
@@ -116,12 +117,10 @@ curl -X POST https://cf-notebook.xxx.workers.dev/api/notes/bulk \
 | DELETE | `/api/notes/:id` | 删除（`:id` 可为 id 或别名） |
 | GET | `/api/tags` | 标签及计数 |
 | GET | `/api/export` | 导出笔记 JSON（备份），可选 `limit`（默认/最大 10000） |
-| POST | `/api/markdown` | 只渲染 Markdown 不落库，返回 `{html}`（编辑器预览用） |
 | GET | `/api/health` | 健康检查（无需 Token） |
 
-笔记对象里除了 `content`（Markdown 原文）还带一个 `html` 字段，是服务端渲染好的 HTML（网页端必须经
-DOMPurify 白名单消毒后才插入页面，不可直接 `innerHTML`；`.html` / `.htm` 笔记的详情页改用 `iframe` 渲染原文）；
-`/api/export` 为了保持备份紧凑**不含** `html`。
+笔记对象里只有 `content`（Markdown 原文），**没有**服务端渲染好的 `html` 字段 —— 渲染由网页端在浏览器里完成
+（`marked` 解析 + DOMPurify 白名单消毒后再插入页面）。`.html` / `.htm` 笔记的详情页改用 `iframe` 渲染原文，同样不经过任何渲染字段。
 
 ### 别名与原文
 

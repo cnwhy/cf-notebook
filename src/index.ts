@@ -15,7 +15,6 @@ import {
   rowToNoteSummary,
   validateCreate,
 } from "./notes";
-import { renderMarkdown } from "./markdown";
 import type { Env, NoteRow, NoteSummaryRow } from "./types";
 import { renderIndexHtml } from "./ui";
 
@@ -79,19 +78,6 @@ app.use("/api/*", async (c, next) => {
     return c.json({ error: "unauthorized", message: "缺少或错误的访问令牌" }, 401);
   }
   return next();
-});
-
-/** POST /api/markdown —— 只渲染不落库，供编辑器预览使用 */
-app.post("/api/markdown", async (c) => {
-  const body = await c.req.json().catch(() => {
-    throw new HttpError(400, "无法解析 JSON");
-  });
-  const content =
-    typeof (body as { content?: unknown })?.content === "string"
-      ? (body as { content: string }).content
-      : "";
-  assertWithinLimits({ content });
-  return c.json({ html: renderMarkdown(content) });
 });
 
 /** GET /api/notes?q=&tag=&pinned=1&view=summary&limit=&offset=&order=created|updated */
@@ -171,7 +157,7 @@ app.get("/api/export", async (c) => {
     .prepare(`SELECT * FROM notes ORDER BY created_at ASC LIMIT ?`)
     .bind(limit)
     .all<NoteRow>();
-  const notes = (rows.results ?? []).map((row) => rowToNote(row, { html: false }));
+  const notes = (rows.results ?? []).map((row) => rowToNote(row));
   return c.json({
     exportedAt: new Date().toISOString(),
     count: notes.length,
