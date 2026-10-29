@@ -78,6 +78,27 @@ describe("Web UI HTML", () => {
     expect(html).toContain("renderPreview(); highlightIn(document)");
   });
 
+  it("放行内联样式，但过滤可发起请求或劫持布局的危险声明", () => {
+    // style 进入属性白名单
+    expect(html).toContain("'type','style'");
+    // 通过 afterSanitizeAttributes 钩子逐节点清洗，且只注册一次
+    expect(html).toContain("DOMPurify.addHook('afterSanitizeAttributes'");
+    expect(html).toContain("node.removeAttribute('style')");
+    expect(html).toContain("let styleHookReady = false;");
+    // 渲染入口必须先确保钩子已注册
+    const fragment = html.slice(html.indexOf("function markdownFragment(value)"), html.indexOf("async function renderPreview("));
+    expect(fragment.indexOf("ensureStyleHook();")).toBeGreaterThan(-1);
+    expect(fragment.indexOf("ensureStyleHook();")).toBeLessThan(fragment.indexOf("window.DOMPurify.sanitize("));
+    // 危险声明在正则范围内，常规排版声明不在范围内
+    const unsafe = /url\s*\(|expression\s*\(|@\s*import|-moz-binding|behavior\s*:|position\s*:|z-index\s*:|inset\s*:/i;
+    expect(html).toContain(unsafe.source);
+    for (const decl of ["background-image:url(//evil)", "width:expression(1)", "@import 'x'", "position:fixed", "z-index:9999"]) {
+      expect(unsafe.test(decl)).toBe(true);
+    }
+    for (const decl of ["text-align:center", "color:#c00", "font-size:14px", "width:120px"]) {
+      expect(unsafe.test(decl)).toBe(false);
+    }
+  });
   it("提供移动导航、确认弹窗和错误反馈", () => {
     expect(html).toContain('aria-controls="sidebar"');
     expect(html).toContain('id="confirm-dialog"');

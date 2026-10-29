@@ -100,8 +100,20 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
     root.querySelectorAll('pre code:not([data-highlighted])').forEach((el) => { hljs.highlightElement(el); });
   }
   const SAFE_TAGS = ['p','div','span','b','strong','i','em','u','s','del','mark','sub','sup','h1','h2','h3','h4','h5','h6','ul','ol','li','blockquote','pre','code','table','thead','tbody','tr','th','td','a','img','details','summary','hr','br','figure','figcaption','kbd','samp','var','cite','abbr','small','q','dl','dt','dd'];
-  const SAFE_ATTR = ['href','src','alt','title','class','width','height','colspan','rowspan','start','type'];
+  const SAFE_ATTR = ['href','src','alt','title','class','width','height','colspan','rowspan','start','type','style'];
   const DOMPURIFY_CONFIG = { ALLOWED_TAGS: SAFE_TAGS, ALLOWED_ATTR: SAFE_ATTR };
+  // 内联样式放行，但挡掉能触发外部请求、加载脚本或劫持布局的危险声明
+  const UNSAFE_STYLE = /url\s*\(|expression\s*\(|@\s*import|-moz-binding|behavior\s*:|position\s*:|z-index\s*:|inset\s*:/i;
+  let styleHookReady = false;
+  function ensureStyleHook() {
+    if(styleHookReady || !window.DOMPurify || typeof window.DOMPurify.addHook !== 'function') return;
+    window.DOMPurify.addHook('afterSanitizeAttributes',(node) => {
+      if(!node || typeof node.getAttribute !== 'function') return;
+      const style = node.getAttribute('style');
+      if(style && UNSAFE_STYLE.test(style)) node.removeAttribute('style');
+    });
+    styleHookReady = true;
+  }
   async function api(path, opts = {}) {
     const token = state.token;
     const res = await fetch(path, {...opts, headers:{'Content-Type':'application/json', Authorization:'Bearer ' + token}});
@@ -255,6 +267,7 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
   // 浏览器端唯一的 Markdown 渲染入口：marked 解析 + DOMPurify 白名单，并补齐外链/图片属性
   function markdownFragment(value) {
     if(!window.marked || !window.DOMPurify) return null;
+    ensureStyleHook();
     if(!previewMarkdown) previewMarkdown = new window.marked.Marked({gfm:true,breaks:true,renderer:{html:({text}) => text}});
     const fragment = window.DOMPurify.sanitize(previewMarkdown.parse(value,{async:false}),{...DOMPURIFY_CONFIG,RETURN_DOM_FRAGMENT:true});
     fragment.querySelectorAll('a').forEach((el) => { el.target = '_blank'; el.rel = 'noopener noreferrer nofollow'; });

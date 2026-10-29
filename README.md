@@ -59,7 +59,9 @@ Token 只保存在浏览器 localStorage，页面本身不含任何数据（已�
 笔记内容默认按 Markdown 渲染（标题、列表、代码块、表格、待办清单、引用等），每张卡片可以「原文 / 预览」切换，
 编辑器里也有「预览」按钮。Markdown 完全在**浏览器**里渲染（服务端只存原文，不返回任何 HTML）：页面用
 `marked` 解析后，必须经 `DOMPurify` 白名单消毒才插入页面，`javascript:` 等危险协议与 `on*` 事件属性会被拦掉；
-原始 HTML 标签（`<b>` / `<table>` / `<details>` 等）保留渲染。DOMPurify 是唯一的消毒层。
+原始 HTML 标签（`<b>` / `<table>` / `<details>` 等）保留渲染。`style` 内联样式同样放行（可用于颜色、
+对齐、字号等排版），但会逐节点剔除 `url()` / `expression()` / `@import` / `position:` / `z-index:` 等
+能发起外部请求或劫持布局的危险声明。DOMPurify 是唯一的消毒层。
 
 详情页按标题末尾的扩展名选择渲染方式：
 

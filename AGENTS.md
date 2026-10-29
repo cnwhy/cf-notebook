@@ -126,7 +126,11 @@ path 全部落在 0–24 的 viewBox 内（`collapse` 曾因相对坐标累积�
 2. `window.DOMPurify.sanitize(..., {...DOMPURIFY_CONFIG, RETURN_DOM_FRAGMENT:true})` —— **DOMPurify 是唯一消毒层**，
    白名单来自 `SAFE_TAGS` / `SAFE_ATTR` → `DOMPURIFY_CONFIG` 的 `ALLOWED_TAGS` / `ALLOWED_ATTR`，
    `on*` 事件属性与 `javascript:` / `data:` 协议由 DOMPurify 默认拦截；
-3. 返回的 DocumentFragment 再补齐 `a[target=_blank][rel="noopener noreferrer nofollow"]` 与
+3. `style` 属性已进白名单（内联样式放行），但 `ensureStyleHook()` 会注册一次
+   `afterSanitizeAttributes` 钩子，命中 `UNSAFE_STYLE`（`url()` / `expression()` / `@import` /
+   `-moz-binding` / `behavior:` / `position:` / `z-index:` / `inset:`）的元素整条 `style` 被移除，
+   因此内联样式能用于排版、颜色、字号，但无法发起外部请求或脱离文档流遮挡界面；
+4. 返回的 DocumentFragment 再补齐 `a[target=_blank][rel="noopener noreferrer nofollow"]` 与
    `img[loading=lazy][referrerpolicy=no-referrer]`，然后交给 `replaceChildren` 插入。
 
 降级：`window.marked` 或 `window.DOMPurify` 任一未加载时 `markdownFragment()` 返回 `null`，调用方退回
@@ -166,7 +170,7 @@ path 全部落在 0–24 的 viewBox 内（`collapse` 曾因相对坐标累积�
 
 - Token 保护所有 `/api` 接口（健康检查除外）
 - 跨域默认关闭：不下发任何 CORS 头；需要浏览器扩展等跨域前端时用 `ALLOWED_ORIGINS`（逗号分隔白名单）显式放行
-- Markdown 全部在浏览器渲染：`marked` 生成的 HTML 必过 DOMPurify 白名单（`SAFE_TAGS` / `SAFE_ATTR`）消毒后才插入 DOM，外链带 `rel="noopener noreferrer nofollow"`，图片带 `referrerpolicy="no-referrer"`；服务端不接收、不产出任何 HTML
+- Markdown 全部在浏览器渲染：`marked` 生成的 HTML 必过 DOMPurify 白名单（`SAFE_TAGS` / `SAFE_ATTR`，其中 `style` 放行但危险 CSS 声明由 `UNSAFE_STYLE` 剥离）消毒后才插入 DOM，外链带 `rel="noopener noreferrer nofollow"`，图片带 `referrerpolicy="no-referrer"`；服务端不接收、不产出任何 HTML
 - 例外：标题为 `.html` / `.htm` 的笔记按「可信的完整 HTML 文档」处理，详情页用 `iframe(srcdoc)`、新标签页用 Blob URL 渲染，**不做过滤消毒**。这类内容只能由笔记主人自己写入，不要粘贴不可信来源的 HTML
 - 新标签页渲染：`new Blob([content],{type:'text/html;charset=utf-8'})` + `window.open`，打开后把 `win.opener` 置空（新页面拿不到本页 `window`），60 秒后 `revokeObjectURL`，被弹窗拦截时提示并回滚 URL
 - 语法高亮、编辑器预览与 HTML 消毒都会向 unpkg 请求 JS/CSS（暴露访问者 IP；已用 `no-referrer` 去掉 Referer）。这些脚本以页面权限运行、**能读到 `localStorage` 里的 Token**，因此用固定版本 + SRI 锁死内容；若要彻底消除外部请求，删掉 `src/ui.ts` 里那 4 个 `<link>` / `<script>` 标签即可（自动降级：高亮退化为等宽文本、Markdown 渲染与编辑器预览不可用、笔记正文降级为纯文本展示，`.html` / `.htm` 的 iframe 渲染不受影响）
