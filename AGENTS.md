@@ -15,7 +15,7 @@
 src/
   index.ts    Hono 路由：CORS/鉴权中间件 + 全部 /api/* 接口 + "/" 静态页面
   notes.ts    笔记业务逻辑：validateCreate / normalizeTags / normalizeAlias / LIMITS / assertWithinLimits / insertNote / buildInsertStatement / findNoteByKey / rowToNote、HttpError
-  markdown.ts renderMarkdown / safeUrl —— marked + 白名单 renderer，把 Markdown 渲染成已消毒 HTML
+  markdown.ts renderMarkdown / safeUrl —— marked + 白名单 renderer，把 Markdown 渲染成 HTML（原始 HTML 标签原样输出，消毒交给前端 DOMPurify 白名单）
   auth.ts    Token 提取（Bearer / X-API-Token / ?token）+ timingSafeEqual
   types.ts   Env / NoteRow / Note 类型定义
   ui.ts      renderIndexHtml() —— 整页单文件 HTML + CSS + 原生 JS Web UI
@@ -102,35 +102,60 @@ X-API-Token: <API_TOKEN>
 - `alias`: 可选别名，全局唯一（`null` 表示没有）；所有 `/api/notes/:id` 接口可直接用别名代替 id，别名重复返回 409
 - `tags`: 数组或逗号分隔字符串均可输入；归一化后去重、strip `#`、单标签 ≤64 字符、最多 32 个（见 `normalizeTags`）
 - `title`: 留空时自动取 content 首行非空文本
-- `html`: 服务端用 marked 渲染好的 HTML，前端可直接 `innerHTML`（`/api/export` 不返回该字段，保持备份紧凑）
+- `html`: 服务端用 marked 渲染好的 HTML（原始 HTML 标签原样放行），**前端不可直接 `innerHTML`**，必须经 DOMPurify 白名单消毒后插入；`.html` / `.htm` 笔记的详情页改用 `iframe` 渲染 `content` 原文，不经过该字段（`/api/export` 不返回该字段，保持备份紧凑）
 - 列表排序：`ORDER BY pinned DESC, <order> DESC`
 - **输入上限**（见 `src/notes.ts` 的 `LIMITS`）：`content` ≤ 100000 字节（超出 413）、`title` ≤ 512 字符、`source` ≤ 200 字符、`alias` ≤ 64 字符（且不能含空白或 `/ ? #`）；`createdAt` 必须是可解析的时间字符串
 - **搜索/标签**：`q` 走 `LIKE ... ESCAPE '\'`，用户输入的 `%` `_` 当字面量；`tag` 用 `json_each` 做**精确**匹配，避免 `foo` 命中 `foobar`
 
 ## Web UI (`src/ui.ts`)
 
-单文件 HTML，原生 JS。功能：搜索/标签筛选、新建、编辑、Markdown 渲染（每张卡片可「原文/预览」切换）、编辑器预览、置顶/取消置顶、别名、复制内容、删除、加载更多按钮。Token 存 `localStorage("nb_token")`；401 自动弹回登录框并隐藏新建按钮。
+单文件 HTML，原生 JS。功能：搜索/标签筛选、新建、编辑、Markdown 渲染（每张卡片可「原文/预览」切换）、编辑器预览、置顶/取消置顶、别名、复制内容、删除、加载更多按钮、详情页「沉浸式阅读」。Token 存 `localStorage("nb_token")`；401 自动弹回登录框并隐藏新建按钮。
+
+详情页工具栏的「沉浸式阅读」按钮（`data-action="immersive"`）有两种行为：
+
+- 标题为 `.html` / `.htm` 的笔记：用 `Blob` URL 在**新标签页**按原文渲染该 HTML（不做过滤，`opener` 置空、60 秒后回收 URL；被弹窗拦截时提示并回滚）；
+- 其他笔记：进入沉浸式阅读模式 —— 给 `<body>` 加 `.immersive`，隐藏侧栏、顶栏、工具栏、tabs 与页脚，正文收窄到 820px 居中、字号 17px / 行高 2，右上角浮出「退出沉浸式」按钮；再次点击该按钮或按 `Esc` 退出，路由跳转（`renderRoute`）时自动退出。
+
+工具栏图标是 `icons` 里的内联 SVG：`expand` 四角向外、`collapse` 四角向内，两者互为镜像，
+path 全部落在 0–24 的 viewBox 内（`collapse` 曾因相对坐标累积越界而显示异常，已修正）。
 
 ## Markdown 渲染（`src/markdown.ts`）
 
-在 **服务端**用 `marked` 渲染（gfm + breaks），结果放在 `Note.html`，前端直接 `innerHTML`。
-安全靠白名单 renderer，而不是事后 sanitize：
+在 **服务端**用 `marked` 渲染（gfm + breaks），结果放在 `Note.html`。安全模型分三层：
 
-- 覆盖 `html` renderer → markdown 里的原始 HTML（`<script>`、`<img onerror>`）全部转义成文本；
-- 覆盖 `link` / `image` renderer → href 过 `safeUrl()`，只放行 `http/https/mailto/tel` 与相对路径/锚点，
-  `javascript:` / `data:` 等降级为纯文本；
+- `html` token **原样放行**：markdown 里嵌入的 `<b>` / `<i>` / `<table>` / `<details>` 等会正常渲染，不再被转义成文本；
+- `link` / `image` renderer 的 href 过 `safeUrl()`，只放行 `http/https/mailto/tel` 与相对路径/锚点，
+  `javascript:` / `data:` 等降级为纯文本；链接文字、`title` / `alt` 仍走 `escapeHtml()`；
 - 其余 token 用 marked 默认 renderer，它会对文本做转义。
 
-所以 `html` 字段可以安全地直接插入 DOM。修改这部分后请跑 `npm test`（`test/markdown.spec.ts` 覆盖了各类 XSS 输入）。
+**因此 `html` 字段不能再直接 `innerHTML`**：前端必须先经 DOMPurify 按白名单消毒
+（`src/ui.ts` 的 `SAFE_TAGS` / `SAFE_ATTR` → `DOMPURIFY_CONFIG` 里的 `ALLOWED_TAGS` / `ALLOWED_ATTR`），
+`on*` 事件属性与 `javascript:` 协议由 DOMPurify 默认拦截；DOMPurify 未加载时降级为纯文本展示。
+唯一例外是 `.html` / `.htm` 笔记（见下节），那类内容按「用户自己写的完整 HTML 文档」处理，不做消毒。
+
+修改这部分后请跑 `npm test`（`test/markdown.spec.ts` 覆盖了各类 XSS 输入）。
+
+### 按标题扩展名渲染（`noteLang`）
+
+详情页按标题末尾扩展名分三类（`src/ui.ts` 的 `noteLang()`，`.md` / `.markdown` 与无扩展名视为默认）：
+
+| 扩展名 | 详情页渲染方式 |
+| --- | --- |
+| `.md` / `.markdown` / 无 | 默认 Markdown：`DOMPurify.sanitize(Note.html)` 后插入，不再套代码块 |
+| `.html` / `.htm` | `iframe` + `srcdoc` 直接渲染 `Note.content` 原文，**不做任何过滤消毒**；`load` 后按 `contentDocument` 的 `scrollHeight` 自适应高度，读取失败兜底 `min-height:60vh` |
+| 其他（`.py` / `.json` / `.sql` …） | `codeBlockHtml()` 生成 `<pre><code class="language-xxx">`（用 `textContent` 赋值自动转义）+ highlight.js 着色 |
+
+「原文」tab 对三类都只是纯文本（`textContent`），不受扩展名影响。
 
 ### 代码语法高亮（客户端、CDN）
 
 代码高亮走客户端：页面从 unpkg 加载 `@highlightjs/cdn-assets`（固定精确版本 + SRI `integrity` +
-`crossorigin` + `referrerpolicy="no-referrer"`），这是页面里唯二的外部请求。约 129KB JS + 1.3KB CSS。
+`crossorigin` + `referrerpolicy="no-referrer"`），约 129KB JS + 1.3KB CSS。除它之外页面还从同一个 unpkg
+加载 `marked`（编辑器预览用）与 `dompurify`（HTML 消毒用），一共 4 个外部资源，全部固定版本 + SRI。
 
 - CDN 不可用或 SRI 校验失败时，`highlightIn()` 拿不到 `window.hljs` 会直接跳过，代码块退化为无着色的等宽文本，其它功能不受影响。
 - 调用点：`renderList()` 渲染后、「原文/预览」切回渲染态时、编辑器预览后、以及 `DOMContentLoaded`（补救首帧）。
-- `test/ui.spec.ts` 断言“页面里除了这两个 unpkg 资源，不存在任何其它外部 URL”，且都必须带 SRI。
+- `test/ui.spec.ts` 断言“页面里的外部资源恰好是这 4 个 unpkg 地址，不存在任何其它外部 URL”，且都必须固定版本、带 SRI。
   换 CDN / 升级版本时必须一并更新 `integrity`，建议从 CDN 实际内容重算：
   `curl -sL --compressed <url> | openssl dgst -sha384 -binary | openssl base64 -A`
 
@@ -138,8 +163,10 @@ X-API-Token: <API_TOKEN>
 
 - Token 保护所有 `/api` 接口（健康检查除外）
 - 跨域默认关闭：不下发任何 CORS 头；需要浏览器扩展等跨域前端时用 `ALLOWED_ORIGINS`（逗号分隔白名单）显式放行
-- Markdown 输出已在服务端消毒（禁原始 HTML + 协议白名单），外链带 `rel="noopener noreferrer nofollow"`，图片带 `referrerpolicy="no-referrer"`
-- 语法高亮会向 unpkg 请求 JS/CSS（暴露访问者 IP；已用 `no-referrer` 去掉 Referer）。该脚本以页面权限运行、**能读到 `localStorage` 里的 Token**，因此用固定版本 + SRI 锁死内容；若要彻底消除外部请求，删掉 `src/ui.ts` 里那两个 `<link>` / `<script>` 标签即可（自动降级）
+- Markdown 输出在服务端做协议白名单（`link` / `image` 经 `safeUrl`）与文本转义，外链带 `rel="noopener noreferrer nofollow"`，图片带 `referrerpolicy="no-referrer"`；原始 HTML 标签**不再转义**，改由前端 DOMPurify 白名单（`SAFE_TAGS` / `SAFE_ATTR`）消毒后再插入 DOM
+- 例外：标题为 `.html` / `.htm` 的笔记按「可信的完整 HTML 文档」处理，详情页用 `iframe(srcdoc)`、新标签页用 Blob URL 渲染，**不做过滤消毒**。这类内容只能由笔记主人自己写入，不要粘贴不可信来源的 HTML
+- 新标签页渲染：`new Blob([content],{type:'text/html;charset=utf-8'})` + `window.open`，打开后把 `win.opener` 置空（新页面拿不到本页 `window`），60 秒后 `revokeObjectURL`，被弹窗拦截时提示并回滚 URL
+- 语法高亮、编辑器预览与 HTML 消毒都会向 unpkg 请求 JS/CSS（暴露访问者 IP；已用 `no-referrer` 去掉 Referer）。这些脚本以页面权限运行、**能读到 `localStorage` 里的 Token**，因此用固定版本 + SRI 锁死内容；若要彻底消除外部请求，删掉 `src/ui.ts` 里那 4 个 `<link>` / `<script>` 标签即可（自动降级：高亮退化为等宽文本、编辑器预览不可用、Markdown 里的 HTML 降级为纯文本，`.html` / `.htm` 的 iframe 渲染不受影响）
 - 页面 `noindex, nofollow`，不含任何笔记数据
 - 建议：绑定自有域名 + Cloudflare Zero Trust Access（免费版最多 50 用户），让页面本身也受限访问
 - `.dev.vars`、`.wrangler/` 已被 `.gitignore` 忽略

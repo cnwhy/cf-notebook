@@ -1,7 +1,7 @@
 # cf-notebook
 
 私有笔记服务，跑在 **Cloudflare Workers + D1** 上，全部使用 Cloudflare 免费额度。
-所有笔记接口都由 `API_TOKEN` 保护（非公开），既可以用 REST API 添加笔记，也自带一个网页界面（笔记按 Markdown 渲染）。
+所有笔记接口都由 `API_TOKEN` 保护（非公开），既可以用 REST API 添加笔记，也自带一个网页界面（笔记默认按 Markdown 渲染，也可按标题扩展名当作 HTML 或代码展示）。
 
 ## 免费额度
 
@@ -56,12 +56,27 @@ npm run dev                       # http://localhost:8787
 浏览器打开 Worker 地址，输入 API Token 即可查看 / 新建 / 搜索 / 编辑 / 删除笔记。
 Token 只保存在浏览器 localStorage，页面本身不含任何数据（已加 `noindex`）。
 
-笔记内容按 Markdown 渲染（标题、列表、代码块、表格、待办清单、引用等），每张卡片可以「原文 / 预览」切换，
-编辑器里也有「预览」按钮。渲染在服务端完成，会过滤原始 HTML 与 `javascript:` 链接。
+笔记内容默认按 Markdown 渲染（标题、列表、代码块、表格、待办清单、引用等），每张卡片可以「原文 / 预览」切换，
+编辑器里也有「预览」按钮。Markdown 在服务端渲染，`javascript:` 等危险协议会被挡掉；原始 HTML 标签
+（`<b>` / `<table>` / `<details>` 等）会保留下来，再由浏览器端按 DOMPurify 白名单消毒后显示。
+
+详情页按标题末尾的扩展名选择渲染方式：
+
+| 标题扩展名 | 详情页表现 |
+| --- | --- |
+| `.md` / `.markdown` 或无扩展名 | 默认 Markdown 渲染 |
+| `.html` / `.htm` | 用 `iframe` 直接渲染笔记原文（当作完整 HTML 文档，不做过滤消毒） |
+| 其他（`.py` / `.json` / `.sql` 等） | 按代码块展示并语法高亮 |
+
+详情页工具栏还有一个「沉浸式阅读」按钮：`.html` / `.htm` 笔记会在新标签页按原文渲染（用 Blob URL，
+不做过滤，打开后断开 `opener` 并回收 URL）；其他笔记进入沉浸式模式（隐藏侧栏、顶栏与工具栏，
+正文居中收窄到 820px、字号放大到 17px），再次点击或按 `Esc` 退出。
 
 代码块的**语法高亮**由浏览器从 unpkg 加载 highlight.js（`@highlightjs/cdn-assets`，固定版本 + SRI 完整性校验）。
-这是页面唯一的对外请求，会向 unpkg 暴露访问者 IP。若你不希望有任何外部请求，删掉 `src/ui.ts` 里那两个
-`<link>` / `<script>` 标签即可 —— 代码块会退化成无着色的等宽文本，其它功能不受影响。
+同一个 CDN 上还加载了 `marked`（编辑器预览）与 `dompurify`（HTML 消毒），页面一共 4 个外部请求，
+都会向 unpkg 暴露访问者 IP。若你不希望有任何外部请求，删掉 `src/ui.ts` 里那 4 个 `<link>` / `<script>`
+标签即可 —— 代码块退化成无着色的等宽文本、编辑器预览不可用、Markdown 里的 HTML 降级为纯文本展示，
+`.html` / `.htm` 笔记的 iframe 渲染不受影响。
 
 ## 六、API 用法
 
@@ -104,7 +119,8 @@ curl -X POST https://cf-notebook.xxx.workers.dev/api/notes/bulk \
 | POST | `/api/markdown` | 只渲染 Markdown 不落库，返回 `{html}`（编辑器预览用） |
 | GET | `/api/health` | 健康检查（无需 Token） |
 
-笔记对象里除了 `content`（Markdown 原文）还带一个 `html` 字段，是服务端渲染好的 HTML；
+笔记对象里除了 `content`（Markdown 原文）还带一个 `html` 字段，是服务端渲染好的 HTML（网页端必须经
+DOMPurify 白名单消毒后才插入页面，不可直接 `innerHTML`；`.html` / `.htm` 笔记的详情页改用 `iframe` 渲染原文）；
 `/api/export` 为了保持备份紧凑**不含** `html`。
 
 ### 别名与原文
