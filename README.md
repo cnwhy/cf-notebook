@@ -208,25 +208,19 @@ npm run db:reset:local   # 清空本地 D1 并重建
 
 ## 十一、AI 助手 Skill（可选）
 
-仓库自带一个面向 AI 助手的 skill（`.qoder/skills/notes-api/`），部署者可以让 AI 通过 REST API 直接操作笔记：
-新建、批量导入、搜索/列表、读取、更新、删除、标签统计、导出备份、刷新读写密钥。skill 无需修改即可适配本项目的任意部署。
+面向 AI 助手的 `notes-api` skill 已**独立成单独项目维护**（本地 `../notes-api/`，仓库地址待推送），
+部署者自行安装即可让 AI 通过 REST API 操作笔记：新建、批量导入、搜索/列表、读取、更新、删除、
+标签统计、导出备份、刷新读写密钥。
 
-```
-.qoder/skills/notes-api/
-├── SKILL.md              AI 助手的操作指令与工作流要点（触发条件见 frontmatter description）
-├── references/api.md     完整接口参考：鉴权、数据模型、参数与限制、curl 示例
-└── scripts/nb.sh         常用操作封装脚本（自动读取 .dev.vars / .nb.env / 环境变量里的 Token）
-```
-
-脚本常用示例（也可直接 curl，见 `references/api.md`）：
+安装方式：把独立仓库 clone 或复制到 AI 工具的 skills 目录（保持目录名 `notes-api`）：
 
 ```bash
-bash .qoder/skills/notes-api/scripts/nb.sh help                      # 查看全部命令
-bash .qoder/skills/notes-api/scripts/nb.sh list --q 关键词 --limit 20
-bash .qoder/skills/notes-api/scripts/nb.sh create --tags "cf,学习" --alias my-note "正文内容"
-bash .qoder/skills/notes-api/scripts/nb.sh update my-note --pinned 1
-bash .qoder/skills/notes-api/scripts/nb.sh delete my-note --yes      # 删除需显式 --yes
+git clone <notes-api 仓库地址> ~/.qoder/skills/notes-api          # Qoder 用户级（本机所有项目可用）
+git clone <notes-api 仓库地址> <项目目录>/.qoder/skills/notes-api  # Qoder 项目级
+git clone <notes-api 仓库地址> ~/.claude/skills/notes-api          # Claude Code 用户级
 ```
 
-启用方式：把项目目录交给支持 Skills 的 AI 工具后，AI 会在相关任务中自动加载该 skill；Token 获取方式与
-「六、API 用法」一致（线上 `wrangler secret put API_TOKEN` 设置，本地用 `.dev.vars`）。
+配置与使用说明见独立仓库的 `README.md`：通过 `NB_URL` / `NB_TOKEN` 环境变量、`--url` / `--token`
+参数或配置文件 `~/.config/notes-api/nb.env` 提供 BASE_URL 与 Token；也可直接运行
+`bash notes-api/scripts/nb.sh help` 查看全部命令。Token 获取方式与「六、API 用法」一致
+（线上 `wrangler secret put API_TOKEN` 设置）。
