@@ -108,6 +108,7 @@ export function rowToNote(row: NoteRow): Note {
     pinned: row.pinned === 1,
     alias: row.alias ?? null,
     readKey: row.read_key,
+    writeKey: row.write_key,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -187,8 +188,13 @@ export function generateReadKey(): string {
     .replace(/=+$/, "");
 }
 
-const INSERT_SQL = `INSERT INTO notes (id, title, content, tags, source, pinned, alias, read_key, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+/** 读写密钥与只读密钥同一种生成方式 */
+export function generateWriteKey(): string {
+  return generateReadKey();
+}
+
+const INSERT_SQL = `INSERT INTO notes (id, title, content, tags, source, pinned, alias, read_key, write_key, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /** 构造一条 INSERT 语句，单条写入与 bulk 共用，避免两处 SQL 漂移 */
 export function buildInsertStatement(
@@ -208,6 +214,7 @@ export function buildInsertStatement(
       input.pinned ? 1 : 0,
       input.alias ?? null,
       generateReadKey(),
+      generateWriteKey(),
       input.createdAt ?? now,
       now,
     );

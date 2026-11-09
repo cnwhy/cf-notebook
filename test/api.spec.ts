@@ -192,7 +192,7 @@ describe("列表摘要", () => {
       offset: 0,
       hasMore: false,
     });
-    for (const field of ["content", "readKey", "read_key"]) {
+    for (const field of ["content", "readKey", "writeKey", "read_key", "write_key"]) {
       expect(data.notes[0]).not.toHaveProperty(field);
     }
     expect((await list()).notes).toEqual([note]);
@@ -213,6 +213,7 @@ describe("列表摘要", () => {
     expect(data.notes[0].contentLength).toBe(Array.from(content).length);
     expect(data.notes[0]).not.toHaveProperty("content");
     expect(data.notes[0]).not.toHaveProperty("readKey");
+    expect(data.notes[0]).not.toHaveProperty("writeKey");
     expect((await list("?q=only-tail-keyword")).notes).toEqual([note]);
   });
 
@@ -661,6 +662,209 @@ describe("只读 key", () => {
     const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.readKey}`);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("");
+  });
+});
+
+describe("读写 key", () => {
+  it("每篇笔记自动生成独立 writeKey，详情和列表保持一致", async () => {
+    const { note } = await create({ content: "A" });
+    const { note: other } = await create({ content: "B" });
+    expect(note.writeKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(other.writeKey).not.toBe(note.writeKey);
+    const listRes = await SELF.fetch(`${BASE}/api/notes`, { headers: authHeader });
+    const listed = (await listRes.json() as { notes: any[] }).notes.find((n) => n.id === note.id);
+    expect(listed.writeKey).toBe(note.writeKey);
+    const detail = await SELF.fetch(`${BASE}/api/notes/${note.id}`, { headers: authHeader });
+    expect((await detail.json() as any).note.writeKey).toBe(note.writeKey);
+  });
+
+  it("用 writeKey 读取正文，无需 token（与只读 key 同一条 /raw 路由）", async () => {
+    const content = "# 标题\n中文正文\n";
+    const { note } = await create({ content, alias: "读写分享" });
+    for (const id of [note.id, encodeURIComponent(note.alias)]) {
+      const res = await SELF.fetch(`${BASE}/api/notes/${id}/raw?key=${note.writeKey}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(await res.text()).toBe(content);
+    }
+    const tokenRes = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw`, { headers: authHeader });
+    expect(tokenRes.status).toBe(200);
+    expect(await tokenRes.text()).toBe(content);
+  });
+
+  it("PUT 用 writeKey 覆盖正文，随后可读回新内容", async () => {
+    const { note } = await create({ content: "旧内容" });
+    const put = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`, {
+      method: "PUT",
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+      body: "新内容 v2",
+    });
+    expect(put.status).toBe(200);
+    expect(put.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await put.text()).toBe("新内容 v2");
+    const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("新内容 v2");
+    const detail = await SELF.fetch(`${BASE}/api/notes/${note.id}`, { headers: authHeader });
+    expect((await detail.json() as any).note.content).toBe("新内容 v2");
+  });
+
+  it("token 可 PUT，只读 key、错误 key 和其他笔记的 key 均不能写", async () => {
+    const { note } = await create({ content: "原内容" });
+    const { note: other } = await create({ content: "另一篇" });
+
+    const tokenPut = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw`, {
+      method: "PUT", ...json({}),
+    });
+    expect(tokenPut.status).toBe(200);
+
+    for (const key of ["", "wrong", note.readKey, other.writeKey]) {
+      const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${key}`, {
+        method: "PUT", body: "被篡改",
+      });
+      expect(res.status, `key=${key}`).toBe(401);
+      const check = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`);
+      expect(await check.text()).not.toBe("被篡改");
+    }
+  });
+
+  it("PUT 空 key 和不存在的笔记均不可写", async () => {
+    const { note } = await create({ content: "私有" });
+    expect((await SELF.fetch(`${BASE}/api/notes/nope/raw?key=${note.writeKey}`, { method: "PUT", body: "x" })).status).toBe(401);
+    expect((await SELF.fetch(`${BASE}/api/notes/${note.id}/raw`, { method: "PUT", body: "x" })).status).toBe(401);
+  });
+
+  it("PUT 超长 content 返回 413 且不落库", async () => {
+    const { note } = await create({ content: "原内容" });
+    const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`, {
+      method: "PUT",
+      body: "y".repeat(100_001),
+    });
+    expect(res.status).toBe(413);
+    const check = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`);
+    expect(await check.text()).toBe("原内容");
+  });
+
+  it("刷新 write-key 后旧地址失效，新 key 可写可读", async () => {
+    const { note } = await create({ content: "正文" });
+    const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/write-key`, { method: "POST", headers: authHeader });
+    expect(res.status).toBe(200);
+    const { writeKey } = await res.json() as { writeKey: string };
+    expect(writeKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(writeKey).not.toBe(note.writeKey);
+    expect((await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`, { method: "PUT", body: "x" })).status).toBe(401);
+    const put = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${writeKey}`, { method: "PUT", body: "刷新后写入" });
+    expect(put.status).toBe(200);
+    expect(await (await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${writeKey}`)).text()).toBe("刷新后写入");
+    expect((await SELF.fetch(`${BASE}/api/notes/nope/write-key`, { method: "POST", headers: authHeader })).status).toBe(404);
+  });
+
+  it("读写 key 不能读写管理接口；刷新 write-key 必须用 token；编辑正文不改变两个 key", async () => {
+    const { note } = await create({ content: "不能修改" });
+    const paths = [
+      ["GET", "/api/notes"],
+      ["GET", `/api/notes/${note.id}`],
+      ["GET", "/api/tags"],
+      ["GET", "/api/export"],
+      ["POST", "/api/notes"],
+      ["POST", "/api/notes/bulk"],
+      ["PATCH", `/api/notes/${note.id}`],
+      ["DELETE", `/api/notes/${note.id}`],
+      ["POST", `/api/notes/${note.id}/read-key`],
+      ["POST", `/api/notes/${note.id}/write-key`],
+    ];
+    for (const [method, path] of paths) {
+      const res = await SELF.fetch(`${BASE}${path}?key=${note.writeKey}`, { method });
+      expect(res.status, `${method} ${path}`).toBe(401);
+    }
+
+    const patch = await SELF.fetch(`${BASE}/api/notes/${note.id}`, {
+      method: "PATCH", ...json({ content: "更新后" }),
+    });
+    expect(patch.status).toBe(200);
+    const patched = (await patch.json() as any).note;
+    expect(patched.readKey).toBe(note.readKey);
+    expect(patched.writeKey).toBe(note.writeKey);
+    expect((await SELF.fetch(`${BASE}/api/notes/${note.id}/write-key`, { method: "POST" })).status).toBe(401);
+  });
+
+  it("mode=append 尾部追加，返回合并后的完整正文", async () => {
+    const { note } = await create({ content: "开头" });
+    const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}&mode=append`, {
+      method: "PUT", body: "·结尾",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("开头·结尾");
+    expect(await (await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`)).text()).toBe("开头·结尾");
+  });
+
+  it("mode=prepend 头部添加，返回合并后的完整正文", async () => {
+    const { note } = await create({ content: "结尾" });
+    const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}&mode=prepend`, {
+      method: "PUT", body: "开头·",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("开头·结尾");
+    expect(await (await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`)).text()).toBe("开头·结尾");
+  });
+
+  it("默认仍是覆盖，非法 mode 返回 400", async () => {
+    const { note } = await create({ content: "原内容" });
+    expect(await (await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`, { method: "PUT", body: "覆盖" })).text()).toBe("覆盖");
+    const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}&mode=overwrite`, {
+      method: "PUT", body: "x",
+    });
+    expect(res.status).toBe(400);
+    expect(await (await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`)).text()).toBe("覆盖");
+  });
+
+  it("append/prepend 合并后超限返回 413 且正文不变", async () => {
+    const { note } = await create({ content: "y".repeat(99_000) });
+    for (const mode of ["append", "prepend"]) {
+      const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}&mode=${mode}`, {
+        method: "PUT", body: "z".repeat(10_000),
+      });
+      expect(res.status, mode).toBe(413);
+    }
+    const check = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`);
+    expect((await check.text()).length).toBe(99_000);
+  });
+
+  it("mode 支持简写 a/p/r 与 app/pre/rep，大小写不敏感", async () => {
+    const { note } = await create({ content: "内容" });
+    const put = async (mode: string, body: string) =>
+      (await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}&mode=${mode}`, {
+        method: "PUT", body,
+      })).text();
+
+    expect(await put("a", "|尾")).toBe("内容|尾");
+    expect(await put("P", "头|")).toBe("头|内容|尾");
+    expect(await put("pre", "前|")).toBe("前|头|内容|尾");
+    expect(await put("rep", "覆盖")).toBe("覆盖");
+    expect(await put("r", "覆盖2")).toBe("覆盖2");
+    expect(await put("Append", "|again")).toBe("覆盖2|again");
+
+    const bad = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}&mode=ax`, {
+      method: "PUT", body: "x",
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it("并发 append 不丢更新（单条 UPDATE 原子拼接）", async () => {
+    const { note } = await create({ title: "并发追加", content: "" });
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}&mode=append`, {
+          method: "PUT", body: String(i),
+        }),
+      ),
+    );
+    for (const res of results) expect(res.status).toBe(200);
+    const final = await (await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`)).text();
+    expect(final.length).toBe(8);
+    for (let i = 0; i < 8; i++) expect(final).toContain(String(i));
   });
 });
 

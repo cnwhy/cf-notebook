@@ -255,9 +255,9 @@ cmd_write() {
   done
   local url
   if [[ -n "$key" ]]; then
-    url="/api/notes/${id}/write?key=${key}&mode=${mode}"
+    url="/api/notes/${id}/raw?key=${key}&mode=${mode}"
   else
-    url="/api/notes/${id}/write?mode=${mode}"
+    url="/api/notes/${id}/raw?mode=${mode}"
   fi
   local args=(-H "Content-Type: text/plain; charset=utf-8")
   if [[ "$stdin_flag" == 1 ]]; then

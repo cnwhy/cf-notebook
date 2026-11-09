@@ -26,11 +26,6 @@
 			// 运行 `npm run db:create` 后，把输出的 database_id 填到这里
 			"database_id": "1d9214e5-8a86-4188-85cc-94e3bbf92986",
 			"migrations_dir": "migrations"
-		},
-		{
-			"binding": "cf_notebook",
-			"database_name": "cf_notebook",
-			"database_id": "1d9214e5-8a86-4188-85cc-94e3bbf92986"
 		}
 	]
 }

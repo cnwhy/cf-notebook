@@ -189,7 +189,7 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
   }
   function detailView(n) {
     $('#breadcrumb').textContent = n.title || '笔记详情'; document.title = (n.title || '无标题笔记') + ' · Notebook';
-    $('#main').innerHTML = '<div class="page detail-page"><div class="detail-toolbar"><a class="back-link" data-route data-restore href="' + esc(state.lastList) + '">' + icon('arrowLeft') + '返回列表</a><div class="actions"><button class="btn subtle" data-action="immersive" aria-pressed="false" title="沉浸式阅读">' + icon('expand') + '<span class="immersive-label">沉浸式阅读</span></button><button class="btn subtle" data-action="copy">' + icon('copy') + '复制</button><a data-route href="' + noteUrl(n.id) + '/edit" class="btn primary">' + icon('edit') + '编辑笔记</a><details class="menu"><summary class="icon-btn" aria-label="更多操作" title="更多操作">' + icon('more') + '</summary><div class="menu-panel"><button data-action="pin">' + icon('pin') + (n.pinned ? '取消置顶' : '置顶笔记') + '</button><button data-action="share">' + icon('link') + '复制只读文本地址</button><button data-action="refreshKey">' + icon('refresh') + '刷新只读密钥</button><button class="danger" data-action="delete">' + icon('trash') + '删除笔记</button></div></details></div></div><article class="detail-paper"><header class="detail-header"><div class="eyebrow">' + icon(n.pinned ? 'pin' : 'file') + (n.pinned ? 'PINNED NOTE · 置顶笔记' : 'A PAGE OF THOUGHTS') + '</div><h1>' + esc(n.title || '无标题笔记') + '</h1><div class="detail-meta"><span>创建于 ' + esc(date(n.createdAt,true)) + '</span><span>更新于 ' + esc(date(n.updatedAt,true)) + '</span>' + (n.alias ? '<span>@' + esc(n.alias) + '</span>' : '') + '</div>' + (n.tags.length ? '<div class="detail-tags">' + n.tags.map((t) => '<a data-route class="tag" href="/?tag=' + esc(encodeURIComponent(t)) + '"># ' + esc(t) + '</a>').join('') + '</div>' : '') + '</header><div class="detail-tabs" role="group" aria-label="阅读模式"><button class="tab active" data-action="rendered" aria-pressed="true">阅读</button><button class="tab" data-action="raw" aria-pressed="false">原文</button><span class="reading-time">' + n.content.length.toLocaleString('zh-CN') + ' 字符</span></div><div id="note-content" class="markdown"></div><footer class="detail-bottom"><span>' + (n.source ? '来源 · ' + esc(n.source) : '记录于我的私人笔记本') + '</span><span>每一次记录，都是一次积累。</span></footer></article>' + footer() + '</div>';
+    $('#main').innerHTML = '<div class="page detail-page"><div class="detail-toolbar"><a class="back-link" data-route data-restore href="' + esc(state.lastList) + '">' + icon('arrowLeft') + '返回列表</a><div class="actions"><button class="btn subtle" data-action="immersive" aria-pressed="false" title="沉浸式阅读">' + icon('expand') + '<span class="immersive-label">沉浸式阅读</span></button><button class="btn subtle" data-action="copy">' + icon('copy') + '复制</button><a data-route href="' + noteUrl(n.id) + '/edit" class="btn primary">' + icon('edit') + '编辑笔记</a><details class="menu"><summary class="icon-btn" aria-label="更多操作" title="更多操作">' + icon('more') + '</summary><div class="menu-panel"><button data-action="pin">' + icon('pin') + (n.pinned ? '取消置顶' : '置顶笔记') + '</button><button data-action="share">' + icon('link') + '复制只读文本地址</button><button data-action="refreshKey">' + icon('refresh') + '刷新只读密钥</button><button data-action="shareWrite">' + icon('edit') + '复制读写地址</button><button data-action="refreshWriteKey">' + icon('refresh') + '刷新读写密钥</button><button class="danger" data-action="delete">' + icon('trash') + '删除笔记</button></div></details></div></div><article class="detail-paper"><header class="detail-header"><div class="eyebrow">' + icon(n.pinned ? 'pin' : 'file') + (n.pinned ? 'PINNED NOTE · 置顶笔记' : 'A PAGE OF THOUGHTS') + '</div><h1>' + esc(n.title || '无标题笔记') + '</h1><div class="detail-meta"><span>创建于 ' + esc(date(n.createdAt,true)) + '</span><span>更新于 ' + esc(date(n.updatedAt,true)) + '</span>' + (n.alias ? '<span>@' + esc(n.alias) + '</span>' : '') + '</div>' + (n.tags.length ? '<div class="detail-tags">' + n.tags.map((t) => '<a data-route class="tag" href="/?tag=' + esc(encodeURIComponent(t)) + '"># ' + esc(t) + '</a>').join('') + '</div>' : '') + '</header><div class="detail-tabs" role="group" aria-label="阅读模式"><button class="tab active" data-action="rendered" aria-pressed="true">阅读</button><button class="tab" data-action="raw" aria-pressed="false">原文</button><span class="reading-time">' + n.content.length.toLocaleString('zh-CN') + ' 字符</span></div><div id="note-content" class="markdown"></div><footer class="detail-bottom"><span>' + (n.source ? '来源 · ' + esc(n.source) : '记录于我的私人笔记本') + '</span><span>每一次记录，都是一次积累。</span></footer></article>' + footer() + '</div>';
     showContent(false);
   }
   function noteLang(title) {
@@ -342,7 +342,10 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
         const data = await api('/api/notes/' + encodeURIComponent(decodeURIComponent(match[1])));
         if(version !== state.route) return;
         const keyUpdate = state.keyUpdates.get(data.note.id);
-        if(keyUpdate && keyUpdate.revision > keyRevision) data.note.readKey = keyUpdate.key;
+        if(keyUpdate && keyUpdate.revision > keyRevision) {
+          if(keyUpdate.readKey) data.note.readKey = keyUpdate.readKey;
+          if(keyUpdate.writeKey) data.note.writeKey = keyUpdate.writeKey;
+        }
         state.note = data.note;
         if(match[2]) editorView(data.note); else detailView(data.note);
       }
@@ -387,9 +390,27 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
       state.rotatingKeys.add(n.id);
       try {
         const data = await api('/api/notes/' + encodeURIComponent(n.id) + '/read-key',{method:'POST'});
-        state.keyUpdates.set(n.id,{key:data.readKey,revision:++state.keyRevision});
+        state.keyUpdates.set(n.id,{readKey:data.readKey,revision:++state.keyRevision});
         if(state.note && state.note.id === n.id) state.note.readKey = data.readKey;
         toast('密钥已刷新，旧地址已失效');
+      } finally { state.rotatingKeys.delete(n.id); }
+    },
+    shareWrite:async () => {
+      const n = state.note;
+      if(state.rotatingKeys.has(n.id)) { toast('密钥正在刷新，请稍候再复制'); return; }
+      if(!await confirmAction('分享读写地址','持有这个地址的人无需访问令牌，就能读取并覆盖这篇笔记的正文。请只分享给可信任的人。','复制地址')) return;
+      const url = new URL('/api/notes/' + encodeURIComponent(n.alias || n.id) + '/raw',location.origin); url.searchParams.set('key',n.writeKey); await navigator.clipboard.writeText(url.toString()); toast('已复制读写地址');
+    },
+    refreshWriteKey:async () => {
+      const n = state.note;
+      if(state.rotatingKeys.has(n.id)) { toast('密钥正在刷新，请稍候'); return; }
+      if(!await confirmAction('刷新读写密钥？','之前分享的读写地址将立即失效。刷新后，请重新复制新的地址。','刷新密钥')) return;
+      state.rotatingKeys.add(n.id);
+      try {
+        const data = await api('/api/notes/' + encodeURIComponent(n.id) + '/write-key',{method:'POST'});
+        state.keyUpdates.set(n.id,{writeKey:data.writeKey,revision:++state.keyRevision});
+        if(state.note && state.note.id === n.id) state.note.writeKey = data.writeKey;
+        toast('读写密钥已刷新，旧地址已失效');
       } finally { state.rotatingKeys.delete(n.id); }
     },
     delete:async () => {

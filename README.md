@@ -114,7 +114,10 @@ curl -X POST https://cf-notebook.xxx.workers.dev/api/notes/bulk \
 | --- | --- | --- |
 | GET | `/api/notes?q=&tag=&limit=&offset=&order=created\|updated` | 列表 / 搜索，默认 50 条 |
 | GET | `/api/notes/:id` | 获取单条（`:id` 可为笔记 id 或别名） |
-| GET | `/api/notes/:id/raw` | 返回纯文本原文（`text/plain`，`:id` 可为 id 或别名） |
+| GET | `/api/notes/:id/raw` | 返回纯文本原文（`text/plain`，`:id` 可为 id 或别名；只读/读写 key 均可读） |
+| PUT | `/api/notes/:id/raw?mode=replace\|append\|prepend` | 用读写 key 写原文：覆盖 / 尾部追加 / 头部添加（默认 `replace`，`:id` 可为 id 或别名） |
+| POST | `/api/notes/:id/read-key` | 刷新只读密钥 |
+| POST | `/api/notes/:id/write-key` | 刷新读写密钥 |
 | PATCH | `/api/notes/:id` | 局部更新（`title`/`content`/`tags`/`source`/`pinned`/`alias`） |
 | DELETE | `/api/notes/:id` | 删除（`:id` 可为 id 或别名） |
 | GET | `/api/tags` | 标签及计数 |
@@ -139,6 +142,31 @@ curl -X PATCH https://cf-notebook.xxx.workers.dev/api/notes/my-note \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"pinned":true}'
 ```
+
+每篇笔记还有一把独立的**读写密钥**（`writeKey`）：把 `key` 放进 `?key=` 参数即可在**不带 Token**的情况下读取、覆盖或追加正文，
+适合脚本、自动化或临时共享。读操作同时接受只读/读写两种 key，写操作只接受读写 key；读写 key 不能访问管理接口，也不能删除笔记。
+`mode=append` / `mode=prepend` 在**单条 SQL 里原子拼接**，并发追加不会丢失更新；合并后正文超过 100000 字节上限会返回 413 且不落库。
+
+```bash
+# 用读写 key 读取原文
+curl 'https://cf-notebook.xxx.workers.dev/api/notes/my-note/raw?key=<writeKey>'
+
+# 用读写 key 覆盖原文
+curl -X PUT 'https://cf-notebook.xxx.workers.dev/api/notes/my-note/raw?key=<writeKey>' \
+  -H "Content-Type: text/plain; charset=utf-8" \
+  -d '新的正文内容'
+
+# 尾部追加（mode=append，可简写 mode=a / mode=app）或头部添加（mode=prepend，可简写 mode=p / mode=pre）
+curl -X PUT 'https://cf-notebook.xxx.workers.dev/api/notes/my-note/raw?key=<writeKey>&mode=a' \
+  -H "Content-Type: text/plain; charset=utf-8" \
+  --data-binary $'追加的一行\n'
+
+# 刷新读写密钥（旧地址立即失效），需要 Token
+curl -X POST https://cf-notebook.xxx.workers.dev/api/notes/my-note/write-key \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Web 详情页的「更多操作」菜单里可以复制读写地址、刷新读写密钥，刷新后旧地址立即失效。
 
 ## 七、输入限制与跨域（可选）
 
@@ -177,3 +205,28 @@ npm run db:reset:local   # 清空本地 D1 并重建
 `database_id` 算出的 hash。升级 `wrangler` / `miniflare` 后 hash 可能变化，看起来就像“本地数据丢了”，
 其实旧文件还在同一目录里（停掉 `wrangler dev`，把旧 `.sqlite` 复制成新 hash 的文件名即可）。
 建议用 `npm ci` 安装依赖，避免 `npm install` 重算依赖树时换掉 miniflare 版本。
+
+## 十一、AI 助手 Skill（可选）
+
+仓库自带一个面向 AI 助手的 skill（`.qoder/skills/notes-api/`），部署者可以让 AI 通过 REST API 直接操作笔记：
+新建、批量导入、搜索/列表、读取、更新、删除、标签统计、导出备份、刷新读写密钥。skill 无需修改即可适配本项目的任意部署。
+
+```
+.qoder/skills/notes-api/
+├── SKILL.md              AI 助手的操作指令与工作流要点（触发条件见 frontmatter description）
+├── references/api.md     完整接口参考：鉴权、数据模型、参数与限制、curl 示例
+└── scripts/nb.sh         常用操作封装脚本（自动读取 .dev.vars / .nb.env / 环境变量里的 Token）
+```
+
+脚本常用示例（也可直接 curl，见 `references/api.md`）：
+
+```bash
+bash .qoder/skills/notes-api/scripts/nb.sh help                      # 查看全部命令
+bash .qoder/skills/notes-api/scripts/nb.sh list --q 关键词 --limit 20
+bash .qoder/skills/notes-api/scripts/nb.sh create --tags "cf,学习" --alias my-note "正文内容"
+bash .qoder/skills/notes-api/scripts/nb.sh update my-note --pinned 1
+bash .qoder/skills/notes-api/scripts/nb.sh delete my-note --yes      # 删除需显式 --yes
+```
+
+启用方式：把项目目录交给支持 Skills 的 AI 工具后，AI 会在相关任务中自动加载该 skill；Token 获取方式与
+「六、API 用法」一致（线上 `wrangler secret put API_TOKEN` 设置，本地用 `.dev.vars`）。

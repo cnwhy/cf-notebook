@@ -20,6 +20,7 @@ export interface NoteRow {
   pinned: number;
   alias: string | null;
   read_key: string;
+  write_key: string;
   created_at: string;
   updated_at: string;
 }
@@ -35,18 +36,20 @@ export interface Note {
   /** 笔记别名，唯一；可用于替代 id 调用接口 */
   alias: string | null;
   readKey: string;
+  /** 读写密钥，持有者可读取并覆盖正文 */
+  writeKey: string;
   createdAt: string;
   updatedAt: string;
 }
 
 /** 摘要查询只读取元数据及 SQL 计算的正文预览、字符数 */
-export interface NoteSummaryRow extends Omit<NoteRow, "content" | "read_key"> {
+export interface NoteSummaryRow extends Omit<NoteRow, "content" | "read_key" | "write_key"> {
   excerpt: string;
   content_length: number;
 }
 
-/** 列表摘要，不包含全文与只读 key */
-export interface NoteSummary extends Omit<Note, "content" | "readKey"> {
+/** 列表摘要，不包含全文与只读/读写 key */
+export interface NoteSummary extends Omit<Note, "content" | "readKey" | "writeKey"> {
   excerpt: string;
   /** SQLite length(content) 返回的字符数，而非 UTF-8 字节数 */
   contentLength: number;

@@ -6,9 +6,11 @@ import {
   buildInsertStatement,
   findNoteByKey,
   generateReadKey,
+  generateWriteKey,
   HttpError,
   insertNote,
   isUniqueViolation,
+  LIMITS,
   normalizeAlias,
   normalizeTags,
   rowToNote,
@@ -33,6 +35,13 @@ function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (m) => `\\${m}`);
 }
 
+/** PUT /raw 的写入模式：支持全名、常见缩写与单字母简写，大小写不敏感 */
+const WRITE_MODES: Record<string, "replace" | "append" | "prepend"> = {
+  r: "replace", rep: "replace", replace: "replace",
+  a: "append", app: "append", append: "append",
+  p: "prepend", pre: "prepend", prepend: "prepend",
+};
+
 // 跨域默认关闭：只有 ALLOWED_ORIGINS 里列出的来源才会拿到 CORS 响应头。
 // 同源的 Web UI 不受影响；要用浏览器扩展或第三方前端调用时再配置白名单。
 app.use("/api/*", async (c, next) => {
@@ -41,7 +50,7 @@ app.use("/api/*", async (c, next) => {
   if (origin && parseOrigins(c.env.ALLOWED_ORIGINS).includes(origin)) {
     c.header("Access-Control-Allow-Origin", origin);
     c.header("Vary", "Origin");
-    c.header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
+    c.header("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
     c.header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Token");
     c.header("Access-Control-Max-Age", "86400");
   }
@@ -53,7 +62,9 @@ app.use("/api/*", async (c, next) => {
 // 健康检查（无需鉴权）
 app.get("/api/health", (c) => c.json({ ok: true, time: new Date().toISOString() }));
 
-// 只读 key 仅在此路由生效，不绕过其余接口的 Token 鉴权。
+// GET/PUT 原文：GET 读正文、PUT 写正文，均通过 ?key= 或访问令牌鉴权。
+// 读接受只读/读写两种 key；写只接受读写 key。PUT 支持 ?mode=replace|append|prepend
+//（默认 replace），追加在单条 UPDATE 里原子完成，避免并发丢失更新。
 app.get("/api/notes/:id/raw", async (c) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "no-referrer");
@@ -61,14 +72,67 @@ app.get("/api/notes/:id/raw", async (c) => {
   const authorized = isAuthorized(c.req.raw, c.env.API_TOKEN);
   const key = c.req.query("key");
   if (!authorized && !key) {
-    return c.json({ error: "unauthorized", message: "缺少或错误的只读 key 或访问令牌" }, 401);
+    return c.json({ error: "unauthorized", message: "缺少或错误的只读/读写 key 或访问令牌" }, 401);
   }
   const row = await findNoteByKey(c.env.DB, c.req.param("id"));
-  if (!authorized && (!row || !row.read_key || !timingSafeEqual(key!, row.read_key))) {
-    return c.json({ error: "unauthorized", message: "缺少或错误的只读 key 或访问令牌" }, 401);
+  const readOk = !!row && !!row.read_key && !!key && timingSafeEqual(key, row.read_key);
+  const writeOk = !!row && !!row.write_key && !!key && timingSafeEqual(key, row.write_key);
+  if (!authorized && !readOk && !writeOk) {
+    return c.json({ error: "unauthorized", message: "缺少或错误的只读/读写 key 或访问令牌" }, 401);
   }
   if (!row) throw new HttpError(404, "笔记不存在");
   return c.body(row.content, 200, { "Content-Type": "text/plain; charset=utf-8" });
+});
+
+app.put("/api/notes/:id/raw", async (c) => {
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("X-Robots-Tag", "noindex, nofollow");
+  const authorized = isAuthorized(c.req.raw, c.env.API_TOKEN);
+  const key = c.req.query("key");
+  if (!authorized && !key) {
+    return c.json({ error: "unauthorized", message: "缺少或错误的读写 key 或访问令牌" }, 401);
+  }
+  const row = await findNoteByKey(c.env.DB, c.req.param("id"));
+  const writeOk = !!row && !!row.write_key && !!key && timingSafeEqual(key, row.write_key);
+  if (!authorized && !writeOk) {
+    return c.json({ error: "unauthorized", message: "缺少或错误的读写 key 或访问令牌" }, 401);
+  }
+  if (!row) throw new HttpError(404, "笔记不存在");
+
+  const body = await c.req.text().catch(() => "");
+  assertWithinLimits({ content: body });
+
+  // 覆盖 / 尾部追加 / 头部追加。追加用 SQL 拼接在单条 UPDATE 里完成，数据库层原子执行，
+  // 并发下不会出现「先读后写」的丢失更新；合并后字节数超限（hex 长度 ≤ 2×上限）则整条不生效。
+  const mode = WRITE_MODES[(c.req.query("mode") ?? "replace").trim().toLowerCase()];
+  if (!mode) throw new HttpError(400, "mode 仅支持 replace / append / prepend（简写 r / a / p）");
+  let sql: string;
+  let params: unknown[];
+  const now = new Date().toISOString();
+  if (mode === "replace") {
+    sql = "UPDATE notes SET content = ?, updated_at = ? WHERE id = ? RETURNING content";
+    params = [body, now, row.id];
+  } else if (mode === "append") {
+    sql = `UPDATE notes SET content = content || ?, updated_at = ?
+           WHERE id = ? AND length(hex(content || ?)) <= ?
+           RETURNING content`;
+    params = [body, now, row.id, body, LIMITS.contentBytes * 2];
+  } else {
+    sql = `UPDATE notes SET content = ? || content, updated_at = ?
+           WHERE id = ? AND length(hex(? || content)) <= ?
+           RETURNING content`;
+    params = [body, now, row.id, body, LIMITS.contentBytes * 2];
+  }
+
+  const updated = await c.env.DB.prepare(sql).bind(...params).first<{ content: string }>();
+  if (!updated) {
+    // 更新未生效：要么笔记已被并发删除，要么合并后超限
+    const exists = await findNoteByKey(c.env.DB, c.req.param("id"));
+    if (!exists) throw new HttpError(404, "笔记不存在");
+    throw new HttpError(413, `合并后正文超限，上限 ${LIMITS.contentBytes} 字节`);
+  }
+  return c.body(updated.content, 200, { "Content-Type": "text/plain; charset=utf-8" });
 });
 
 // 其余 /api 接口都需要 Token。
@@ -222,6 +286,18 @@ app.post("/api/notes/:id/read-key", async (c) => {
     .first<{ read_key: string }>();
   if (!row) throw new HttpError(404, "笔记不存在");
   return c.json({ readKey: row.read_key });
+});
+
+/** POST /api/notes/:id/write-key —— 刷新读写密钥，旧地址立即失效 */
+app.post("/api/notes/:id/write-key", async (c) => {
+  const current = await findNoteByKey(c.env.DB, c.req.param("id"));
+  if (!current) throw new HttpError(404, "笔记不存在");
+  const row = await c.env.DB
+    .prepare("UPDATE notes SET write_key = ? WHERE id = ? RETURNING write_key")
+    .bind(generateWriteKey(), current.id)
+    .first<{ write_key: string }>();
+  if (!row) throw new HttpError(404, "笔记不存在");
+  return c.json({ writeKey: row.write_key });
 });
 
 /** GET /api/notes/:id —— :id 可以是笔记 id 或别名 */

@@ -19,7 +19,7 @@ src/
   types.ts   Env / NoteRow / Note 类型定义
   ui.ts      renderIndexHtml() —— 整页单文件 HTML + CSS + 原生 JS Web UI
 migrations/
-  0001_init.sql   完整 notes 表结构（含 alias/read_key）+ 索引
+  0001_init.sql   完整 notes 表结构（含 alias/read_key/write_key）+ 索引
 test/
   api.spec.ts            接口集成测试（SELF.fetch 打真实 Worker + 真实 D1）
   ui.spec.ts             断言页面外部资源只有 unpkg 的 highlight.js 且带 SRI
