@@ -15,16 +15,37 @@ description: 通过 cf-notebook（Cloudflare Workers + D1 私有笔记本）的 
 - 直接 curl 时按 `references/api.md` 拼请求，鉴权三选一：`Authorization: Bearer <TOKEN>` / `X-API-Token: <TOKEN>` / `?token=<TOKEN>`（query 会进访问日志，脚本或分享链接慎用）。
 - 拿不到 Token：本地读 `.dev.vars` 的 `API_TOKEN=`；线上令牌是机密，向用户询问，不要猜。
 
+## raw / write：除 Token 外的第二种鉴权
+
+`raw` 与 `write` 两个接口支持**不带管理令牌**的鉴权：用每篇笔记独立的密钥放 `?key=` 参数即可，
+适合脚本、自动化或临时共享。key 从 `get` 返回的 `readKey` / `writeKey` 里拿；刷新密钥后旧 key 立即失效。
+key 鉴权不能访问管理接口（列表、删除、改元数据等），也不能删笔记。
+上面三个接口的 `:id` 和别处一样支持别名（`id` 或 `alias` 均可，key 鉴权与 Token 鉴权共用同一套查找）。
+
+| 接口 | 鉴权方式 |
+| --- | --- |
+| GET `/api/notes/:id/raw` | Token，或只读 key（`?key=<readKey>`） |
+| GET `/api/notes/:id/write` | Token，或只读/读写 key（`?key=<readKey|writeKey>`） |
+| PUT `/api/notes/:id/write` | Token，或读写 key（`?key=<writeKey>`） |
+
+```bash
+nb.sh raw <id> --key <readKey>                 # 不带 Token 读原文
+nb.sh write <id> --key <writeKey> --mode append "追加一行"
+curl 'https://<base>/api/notes/<id>/raw?key=<readKey>'
+curl -X PUT 'https://<base>/api/notes/<id>/write?key=<writeKey>&mode=a' \
+  -H "Content-Type: text/plain; charset=utf-8" --data-binary '追加内容'
+```
+
 ## 常用命令
 
 ```
 nb.sh list --q 关键词 --tag 标签 --limit 20        # 搜索/列表
 nb.sh get <id|别名>                                # 单条（含 readKey/writeKey）
-nb.sh raw <id|别名>                                # 纯文本原文
+nb.sh raw <id|别名> [--key <只读key>]                 # 纯文本原文（也可只用 key 鉴权）
 nb.sh create --tags a,b --alias my-note "正文内容"  # 新建（title 省略时自动取首行）
 nb.sh bulk notes.json                               # 批量导入（≤100 条，原子）
 nb.sh update <id> --pinned 1 --tags x,y             # 局部更新（PATCH 语义）
-nb.sh write <id> --mode append -f 追加.txt          # 原子追加/覆盖正文
+nb.sh write <id|别名> [--key <读写key>] --mode append -f 追加.txt   # 覆盖/原子追加/前置
 nb.sh delete <id> --yes                             # 删除（必须显式 --yes）
 nb.sh refresh-key <id> [--write]                    # 刷新只读/读写密钥
 nb.sh export --limit 10000                          # 导出备份
@@ -46,7 +67,7 @@ nb.sh tags && nb.sh health                          # 标签统计 / 健康检�
 - `content` ≤ 100000 字节（UTF-8）；`title` ≤ 512 字符；`source` ≤ 200 字符；`alias` ≤ 64 字符（不能含空白或 `/ ? #`）
 - 单个标签 ≤ 64 字符、每篇最多 32 个；`tags` 输入接受数组或逗号字符串，服务端归一化去重并 strip 前导 `#`
 - 列表 `limit` ≤ 200（默认 50）；`export` 默认/上限 10000 条；`bulk` 单次 ≤ 100 条且整批原子（任一条不合法整批拒绝）
-- `readKey` / `writeKey` 是每篇笔记独立的分享密钥：可**不带 Token** 读 `/raw`、读/写 `/write`；读写 key 不能访问管理接口、不能删除笔记
+- `readKey` / `writeKey` 是每篇笔记独立的分享密钥，可**不带 Token** 访问：`/raw` 只接受只读 key，`/write` 读接受只读/读写 key、写只接受读写 key；key 鉴权不能访问管理接口、不能删笔记
 
 ## 资源
 

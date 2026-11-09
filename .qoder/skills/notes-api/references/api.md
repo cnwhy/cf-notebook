@@ -12,8 +12,16 @@ X-API-Token: <API_TOKEN>
 ?token=<API_TOKEN>        # 会出现在访问日志里，脚本/分享链接慎用
 ```
 
-每篇笔记还有独立的 `readKey` / `writeKey`，可**不带 Token** 直接访问 `/raw` 与 `/write`：
-读接口同时接受只读/读写两种 key，写接口只接受读写 key。key 不能访问管理接口，也不能删除笔记。
+每篇笔记还有独立的 `readKey` / `writeKey`，可**不带 Token** 直接访问 `/raw` 与 `/write`（`?key=` 参数），
+适合脚本、自动化或临时共享。注意三个接口接受的 key 种类不同：
+
+| 接口 | 鉴权方式 |
+| --- | --- |
+| GET `/api/notes/:id/raw` | Token，或只读 key（`?key=<readKey>`） |
+| GET `/api/notes/:id/write` | Token，或只读/读写 key（`?key=<readKey|writeKey>`） |
+| PUT `/api/notes/:id/write` | Token，或读写 key（`?key=<writeKey>`） |
+
+key 鉴权不能访问管理接口（列表、删除、改元数据等），也不能删除笔记；刷新密钥后旧 key 立即失效。
 
 ## 数据模型 Note
 
@@ -46,9 +54,9 @@ X-API-Token: <API_TOKEN>
 | POST | `/api/notes` | 新增 `{content, title?, tags?, source?, pinned?, alias?, createdAt?}` |
 | POST | `/api/notes/bulk` | 批量新增：body 为数组或 `{notes:[...]}`，单次 ≤100 条，D1 batch 原子 |
 | GET | `/api/notes/:id` | 获取单条（`id` 或 `alias`） |
-| GET | `/api/notes/:id/raw` | 纯文本原文（`text/plain`） |
-| GET | `/api/notes/:id/write` | 用读写 key 读原文（`text/plain`） |
-| PUT | `/api/notes/:id/write?mode=replace\|append\|prepend` | 覆盖 / 尾部追加 / 头部添加（默认 `replace`，简写 `r` / `a` / `p`） |
+| GET | `/api/notes/:id/raw` | 纯文本原文（`text/plain`，`:id` 可为 id 或别名） |
+| GET | `/api/notes/:id/write` | 用读写 key 读原文（`text/plain`，`:id` 可为 id 或别名） |
+| PUT | `/api/notes/:id/write?mode=replace\|append\|prepend` | 覆盖 / 尾部追加 / 头部添加（默认 `replace`，简写 `r` / `a` / `p`；`:id` 可为 id 或别名） |
 | POST | `/api/notes/:id/read-key` | 刷新只读密钥 |
 | POST | `/api/notes/:id/write-key` | 刷新读写密钥（旧地址立即失效） |
 | PATCH | `/api/notes/:id` | 局部更新 `title/content/tags/source/pinned/alias` |

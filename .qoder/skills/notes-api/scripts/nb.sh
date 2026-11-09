@@ -41,15 +41,12 @@ if [[ -z "$TOKEN" ]]; then
     TOKEN="$(sed -n 's/^API_TOKEN=//p' "${PROJECT_ROOT}/.dev.vars" | head -n1 | tr -d '"[:space:]')" || true
   fi
 fi
-if [[ -z "$TOKEN" ]]; then
-  echo "错误: 未找到 API_TOKEN。可用 --token 传入、设置 NB_TOKEN 环境变量，或在项目根放 .nb.env / 使用 .dev.vars。" >&2
-  exit 2
-fi
-
-# req METHOD PATH [curl 参数...]（URL 与参数必须是纯 ASCII）
+# req METHOD PATH [curl 参数...]（URL 与参数必须是纯 ASCII；有 TOKEN 才带 Bearer 头）
 req() {
   local method="$1" path="$2"; shift 2
-  curl -sS --fail-with-body -X "$method" -H "Authorization: Bearer ${TOKEN}" "${URL}${path}" "$@"
+  local auth_args=()
+  [[ -n "$TOKEN" ]] && auth_args=(-H "Authorization: Bearer ${TOKEN}")
+  curl -sS --fail-with-body -X "$method" "${auth_args[@]}" "${URL}${path}" "$@"
 }
 
 # 把 id/别名编码成 URL 路径段（输出纯 ASCII）
@@ -117,11 +114,11 @@ usage() {
   health                       健康检查（无需 Token）
   list [--q 关键词] [--tag 标签] [--pinned] [--summary] [--limit N] [--offset N] [--order created|updated]
   get <id|别名>                获取单条（含 readKey/writeKey）
-  raw <id|别名>                纯文本原文
+  raw <id|别名> [--key <只读key>]   纯文本原文（也可不带 Token，只用只读 key 鉴权）
   create [--title T] [--tags a,b] [--source S] [--pinned] [--alias A] [内容 | -f 文件 | -]
   bulk <json 文件 | ->         批量新增（数组或 {notes:[...]}，≤100 条）
   update <id|别名> [--title T] [--content 文本 | -f 文件 | -] [--tags a,b] [--source S] [--pinned 0|1] [--alias A]
-  write <id|别名> [--mode replace|append|prepend] [内容 | -f 文件 | -]    # 覆盖/原子追加/前置
+  write <id|别名> [--key <读写key>] [--mode replace|append|prepend] [内容 | -f 文件 | -]   # 覆盖/原子追加/前置
   delete <id|别名> --yes       删除（必须显式 --yes 确认）
   tags                         标签及计数
   refresh-key <id|别名> [--write]   刷新只读密钥；加 --write 刷新读写密钥（旧地址立即失效）
@@ -163,9 +160,15 @@ cmd_get() {
 }
 
 cmd_raw() {
-  local id
-  id="$(enc_id "${1:?缺少 id/别名}")"
-  req GET "/api/notes/${id}/raw"
+  local id key=""
+  id="$(enc_id "${1:?缺少 id/别名}")"; shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --key) key="${2:-}"; shift 2 ;;
+      *) echo "未知参数: $1" >&2; return 2 ;;
+    esac
+  done
+  req GET "/api/notes/${id}/raw${key:+?key=${key}}"
 }
 
 cmd_create() {
@@ -239,25 +242,31 @@ cmd_update() {
 }
 
 cmd_write() {
-  local id
+  local id key="" mode="replace" content="" stdin_flag=0
   id="$(enc_id "${1:?缺少 id/别名}")"; shift
-  local mode="replace" content="" stdin_flag=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --mode) mode="${2:-}"; shift 2 ;;
+      --key) key="${2:-}"; shift 2 ;;
       -f) content="$(cat "${2:?缺少文件路径}")"; shift 2 ;;
       -) stdin_flag=1; shift ;;
       *) content="$*"; break ;;
     esac
   done
+  local url
+  if [[ -n "$key" ]]; then
+    url="/api/notes/${id}/write?key=${key}&mode=${mode}"
+  else
+    url="/api/notes/${id}/write?mode=${mode}"
+  fi
   local args=(-H "Content-Type: text/plain; charset=utf-8")
   if [[ "$stdin_flag" == 1 ]]; then
-    req PUT "/api/notes/${id}/write?mode=${mode}" "${args[@]}" --data-binary @-
+    req PUT "$url" "${args[@]}" --data-binary @-
   else
     local tmp
     tmp="$(mktemp "${TMPDIR:-/tmp}/nb-body.XXXXXX")"
     printf '%s' "$content" > "$tmp"
-    req PUT "/api/notes/${id}/write?mode=${mode}" "${args[@]}" --data-binary "@${tmp}"
+    req PUT "$url" "${args[@]}" --data-binary "@${tmp}"
     rm -f "$tmp"
   fi
 }
@@ -289,6 +298,19 @@ cmd_export() {
 }
 
 cmd="${1:-help}"
+# health 无需 Token；raw/write 可改用 --key 鉴权；其余命令必须有 Token
+if [[ -z "$TOKEN" && "$cmd" != "health" && "$cmd" != "help" ]]; then
+  key_ok=false
+  case "$cmd" in
+    raw|write)
+      for a in "$@"; do [[ "$a" == "--key" ]] && key_ok=true; done
+      ;;
+  esac
+  if [[ "$key_ok" != true ]]; then
+    echo "错误: 未找到 API_TOKEN（raw / write 可改用 --key <key> 鉴权，其余命令都需要 Token）。可用 --token 传入、设置 NB_TOKEN 环境变量，或在项目根放 .nb.env / 使用 .dev.vars。" >&2
+    exit 2
+  fi
+fi
 case "$cmd" in
   help|--help|-h) usage ;;
   health) req GET "/api/health" ;;
