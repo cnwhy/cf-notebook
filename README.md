@@ -221,6 +221,6 @@ git clone <notes-api 仓库地址> ~/.claude/skills/notes-api          # Claude 
 ```
 
 配置与使用说明见独立仓库的 `README.md`：通过 `NB_URL` / `NB_TOKEN` 环境变量、`--url` / `--token`
-参数或配置文件 `~/.config/notes-api/nb.env` 提供 BASE_URL 与 Token；也可直接运行
-`bash notes-api/scripts/nb.sh help` 查看全部命令。Token 获取方式与「六、API 用法」一致
-（线上 `wrangler secret put API_TOKEN` 设置）。
+参数或配置文件 `~/.config/notes-api/nb.env` 提供 BASE_URL 与 Token；CLI 是跨平台 Node 脚本
+（`node notes-api/scripts/nb.mjs help` 查看全部命令，Windows / macOS / Linux 通用）。
+Token 获取方式与「六、API 用法」一致（线上 `wrangler secret put API_TOKEN` 设置）。
