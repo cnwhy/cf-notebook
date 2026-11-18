@@ -212,6 +212,11 @@ npm run db:reset:local   # 清空本地 D1 并重建
 部署者自行安装即可让 AI 通过 REST API 操作笔记：新建、批量导入、搜索/列表、读取、更新、删除、
 标签统计、导出备份、刷新读写密钥。
 
+本服务也直接提供这份 skill 文档（公开只读，不含笔记数据或密钥）：`GET /skills` 返回 `SKILL.md` 原文，
+`/skills/references/api.md`、`/skills/scripts/nb.mjs` 返回对应附属文件。内容由迁移初始化到 D1 的
+`skill_files` 表，之后改数据库即可更新而不必重新部署；迁移用 `INSERT OR IGNORE`，重复执行不会覆盖
+已经改过的内容。AI 可以直接从 `https://<你的域名>/skills` 读取使用说明。
+
 安装方式：把独立仓库 clone 或复制到 AI 工具的 skills 目录（保持目录名 `notes-api`）：
 
 ```bash

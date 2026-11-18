@@ -933,3 +933,45 @@ describe("原始文本 /raw", () => {
     expect((await SELF.fetch(`${BASE}/api/notes/nope/raw`)).status).toBe(401);
   });
 });
+
+describe("skill 文档", () => {
+  it("/skills 无需 token，返回 SKILL.md 原文", async () => {
+    const res = await SELF.fetch(`${BASE}/skills`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const text = await res.text();
+    expect(text).toContain("name: notes-api");
+    expect(text).toContain("Authorization: Bearer");
+    expect(text).toContain("/skills/references/api.md");
+    expect(text).toContain("/skills/scripts/nb.mjs");
+    expect(text).toContain("## 常用请求");
+  });
+
+  it("/skills/SKILL.md 与 /skills 内容一致", async () => {
+    const root = await (await SELF.fetch(`${BASE}/skills`)).text();
+    const res = await SELF.fetch(`${BASE}/skills/SKILL.md`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(root);
+  });
+
+  it("提供 references 与 scripts 附属文件", async () => {
+    const api = await SELF.fetch(`${BASE}/skills/references/api.md`);
+    expect(api.status).toBe(200);
+    expect(api.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(await api.text()).toContain("# cf-notebook REST API 参考");
+
+    const script = await SELF.fetch(`${BASE}/skills/scripts/nb.mjs`);
+    expect(script.status).toBe(200);
+    expect(script.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(await script.text()).toContain("#!/usr/bin/env node");
+  });
+
+  it("未知文件返回 404", async () => {
+    for (const path of ["/skills/nope.md", "/skills/references/nope.md", "/skills/scripts/nope.mjs"]) {
+      const res = await SELF.fetch(`${BASE}${path}`);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("content-type")).toContain("application/json");
+    }
+  });
+});

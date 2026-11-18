@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isAuthorized, timingSafeEqual } from "./auth";
 import {
@@ -363,6 +363,44 @@ app.delete("/api/notes/:id", async (c) => {
   await c.env.DB.prepare(`DELETE FROM notes WHERE id = ?`).bind(current.id).run();
   return c.body(null, 204);
 });
+
+/** skill 文件的响应类型：Markdown 用 text/markdown，脚本等一律当纯文本 */
+function skillContentType(path: string): string {
+  return path.endsWith(".md") ? "text/markdown; charset=utf-8" : "text/plain; charset=utf-8";
+}
+
+/** 把 /skills 或 /skills/xxx 映射到 skill 内相对路径；根路径返回 SKILL.md */
+function skillPathFromRequest(path: string): string | null {
+  if (path === "/skills" || path === "/skills/") return "SKILL.md";
+  try {
+    return decodeURIComponent(path.slice("/skills/".length)) || "SKILL.md";
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 公开只读的 skill 文档：内容由 migrations/0002_skill_files.sql 初始化到 D1，
+ * 之后可直接改数据库更新，无需重新部署。不包含任何笔记数据或密钥。
+ */
+async function serveSkill(c: Context<{ Bindings: Env }>): Promise<Response> {
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("X-Robots-Tag", "noindex, nofollow");
+  c.header("Cache-Control", "no-store");
+
+  const path = skillPathFromRequest(c.req.path);
+  if (!path) return c.json({ error: "not_found" }, 404);
+  const row = await c.env.DB
+    .prepare("SELECT content FROM skill_files WHERE path = ?")
+    .bind(path)
+    .first<{ content: string }>();
+  if (!row) return c.json({ error: "not_found", message: "skill 文件不存在" }, 404);
+  return c.body(row.content, 200, { "Content-Type": skillContentType(path) });
+}
+
+app.get("/skills", serveSkill);
+app.get("/skills/*", serveSkill);
 
 // 私有 Web UI（页面本身不含数据，数据接口都需要 Token）
 app.get("/", (c) => c.html(renderIndexHtml()));

@@ -20,6 +20,7 @@ src/
   ui.ts      renderIndexHtml() —— 整页单文件 HTML + CSS + 原生 JS Web UI
 migrations/
   0001_init.sql   完整 notes 表结构（含 alias/read_key/write_key）+ 索引
+  0002_skill_files.sql  skill_files 表 + notes-api skill 初始内容（INSERT OR IGNORE）
 test/
   api.spec.ts            接口集成测试（SELF.fetch 打真实 Worker + 真实 D1）
   ui.spec.ts             断言页面外部资源只有 unpkg 的 highlight.js 且带 SRI
@@ -89,6 +90,7 @@ X-API-Token: <API_TOKEN>
 | GET | `/api/tags` | 标签及出现次数，按 count desc |
 | GET | `/api/export?limit=` | 导出笔记 JSON（备份），默认/最大 10000 条，超出时 `truncated: true` |
 | GET | `/api/health` | 健康检查，无需 Token |
+| GET | `/skills`、`/skills/*` | 公开只读的 AI skill 文档（`SKILL.md`、`references/api.md`、`scripts/nb.mjs`），内容来自 D1 `skill_files` 表；无 Token、不返回任何笔记数据或密钥 |
 
 ### 数据模型 (Note)
 
@@ -168,7 +170,7 @@ path 全部落在 0–24 的 viewBox 内（`collapse` 曾因相对坐标累积�
 
 ## 安全 / 隐私说明
 
-- Token 保护所有 `/api` 接口（健康检查除外）
+- Token 保护所有 `/api` 接口（健康检查除外）；`/skills` 为公开只读的 skill 文档，内容仅含接口使用说明，不含笔记数据或任何 key
 - 跨域默认关闭：不下发任何 CORS 头；需要浏览器扩展等跨域前端时用 `ALLOWED_ORIGINS`（逗号分隔白名单）显式放行
 - Markdown 全部在浏览器渲染：`marked` 生成的 HTML 必过 DOMPurify 白名单（`SAFE_TAGS` / `SAFE_ATTR`，其中 `style` 放行但危险 CSS 声明由 `UNSAFE_STYLE` 剥离）消毒后才插入 DOM，外链带 `rel="noopener noreferrer nofollow"`，图片带 `referrerpolicy="no-referrer"`；服务端不接收、不产出任何 HTML
 - 例外：标题为 `.html` / `.htm` 的笔记按「可信的完整 HTML 文档」处理，详情页用 `iframe(srcdoc)`、新标签页用 Blob URL 渲染，**不做过滤消毒**。这类内容只能由笔记主人自己写入，不要粘贴不可信来源的 HTML
