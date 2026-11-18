@@ -374,7 +374,6 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
     share:async () => {
       const n = state.note;
       if(state.rotatingKeys.has(n.id)) { toast('密钥正在刷新，请稍候再复制'); return; }
-      if(!await confirmAction('分享只读文本','持有这个地址的人无需访问令牌，就能读取这篇笔记的原文。请只分享给可信任的人。','复制地址')) return;
       const url = new URL('/api/notes/' + encodeURIComponent(n.alias || n.id) + '/raw',location.origin); url.searchParams.set('key',n.readKey); await navigator.clipboard.writeText(url.toString()); toast('已复制只读文本地址');
     },
     pin:async () => {
@@ -398,7 +397,6 @@ body.immersive .sidebar,body.immersive .topbar,body.immersive .scrim,body.immers
     shareWrite:async () => {
       const n = state.note;
       if(state.rotatingKeys.has(n.id)) { toast('密钥正在刷新，请稍候再复制'); return; }
-      if(!await confirmAction('分享读写地址','持有这个地址的人无需访问令牌，就能读取并覆盖这篇笔记的正文。请只分享给可信任的人。','复制地址')) return;
       const url = new URL('/api/notes/' + encodeURIComponent(n.alias || n.id) + '/raw',location.origin); url.searchParams.set('key',n.writeKey); await navigator.clipboard.writeText(url.toString()); toast('已复制读写地址');
     },
     refreshWriteKey:async () => {
