@@ -57,6 +57,9 @@ npm run db:reset:local     # rm .wrangler/state/v3/d1 && migrate local（清空�
 
 部署前需：`npx wrangler secret put API_TOKEN` 设置令牌；`npm run setup` 会自动创建 D1 并回填 `database_id`（也可手动改 `wrangler.jsonc`）。
 
+维护者自己的线上部署用本地 `wrangler.local.jsonc`（含真实 `database_id` 与自定义域名，已被 `.gitignore` 忽略）：
+`npm run deploy -- --config wrangler.local.jsonc`。仓库里的 `wrangler.jsonc` 只保留占位符。
+
 ### 本地 D1 存储位置（遇到“本地数据没了”看这里）
 
 `wrangler dev` / `wrangler d1 execute --local` 把本地库放在
