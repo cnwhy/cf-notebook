@@ -6,15 +6,10 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
-	// 部署到 workers.dev 的公开域名。数据本身由 API_TOKEN 保护（非公开）。
-	// 如需彻底隐藏，可改为绑定自有域名 + Cloudflare Access（免费额度 50 用户）。
+	// 默认部署到 *.workers.dev；想用自有域名时再加一段 routes：
+	// "routes": [{ "pattern": "notes.example.com", "custom_domain": true }]
+	// 域名需要先托管在你的 Cloudflare 账号下，否则部署会失败。
 	"workers_dev": true,
-	"routes": [
-		{
-			"pattern": "notebook.whyoop.dpdns.org",
-			"custom_domain": true
-		}
-	],
 	"observability": {
 		"enabled": true
 	},
@@ -23,8 +18,9 @@
 		{
 			"binding": "DB",
 			"database_name": "cf_notebook",
-			// 运行 `npm run db:create` 后，把输出的 database_id 填到这里
-			"database_id": "1d9214e5-8a86-4188-85cc-94e3bbf92986",
+			// 运行 `npm run setup` 自动创建数据库并回填，或手动执行 `npm run db:create`
+			// 后把输出的 database_id 粘贴到这里
+			"database_id": "REPLACE_WITH_YOUR_DATABASE_ID",
 			"migrations_dir": "migrations"
 		}
 	]

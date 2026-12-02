@@ -1,7 +1,10 @@
 # cf-notebook
 
-私有笔记服务，跑在 **Cloudflare Workers + D1** 上，全部使用 Cloudflare 免费额度。
-所有笔记接口都由 `API_TOKEN` 保护（非公开），既可以用 REST API 添加笔记，也自带一个网页界面（笔记默认按 Markdown 渲染，也可按标题扩展名当作 HTML 或代码展示）。
+自托管的笔记服务，跑在 **Cloudflare Workers + D1** 上，全部使用 Cloudflare 免费额度，不绑定支付方式。
+用自己的 Cloudflare 账号部署后，就得到一个只属于自己的笔记本：所有接口由 `API_TOKEN` 保护，
+既可以用 REST API 添加笔记，也自带一个网页界面（笔记默认按 Markdown 渲染，也可按标题扩展名当作 HTML 或代码展示）。
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## 免费额度
 
@@ -22,10 +25,11 @@ npm install
 
 ```bash
 npx wrangler login
-npm run db:create          # 输出里会有 database_id
+npm run setup              # 自动创建 D1 并把 database_id 回填到 wrangler.jsonc
 ```
 
-把输出的 `database_id` 填到 `wrangler.jsonc` 的 `d1_databases[0].database_id`（替换 `REPLACE_WITH_YOUR_DATABASE_ID`）。
+也可以手动执行 `npm run db:create`，再把输出的 `database_id` 粘贴到 `wrangler.jsonc` 的
+`d1_databases[0].database_id`（替换 `REPLACE_WITH_YOUR_DATABASE_ID`）。
 
 然后建表并设置访问令牌：
 
@@ -189,6 +193,7 @@ Web 详情页的「更多操作」菜单里可以复制读写地址、刷新读�
 ## 九、常用脚本
 
 ```bash
+npm run setup            # 首次部署：创建 D1 并回填 database_id
 npm run dev              # 本地开发
 npm run deploy           # 部署
 npm run typecheck        # 类型检查（src/）
@@ -208,24 +213,23 @@ npm run db:reset:local   # 清空本地 D1 并重建
 
 ## 十一、AI 助手 Skill（可选）
 
-面向 AI 助手的 `notes-api` skill 已**独立成单独项目维护**（本地 `../notes-api/`，仓库地址待推送），
-部署者自行安装即可让 AI 通过 REST API 操作笔记：新建、批量导入、搜索/列表、读取、更新、删除、
-标签统计、导出备份、刷新读写密钥。
-
-本服务也直接提供这份 skill 文档（公开只读，不含笔记数据或密钥）：`GET /skills` 返回 `SKILL.md` 原文，
+服务自带的 skill 文档是公开只读的，不含笔记数据或密钥：`GET /skills` 返回 `SKILL.md` 原文，
 `/skills/references/api.md`、`/skills/scripts/nb.mjs` 返回对应附属文件。内容由迁移初始化到 D1 的
 `skill_files` 表，之后改数据库即可更新而不必重新部署；迁移用 `INSERT OR IGNORE`，重复执行不会覆盖
-已经改过的内容。AI 可以直接从 `https://<你的域名>/skills` 读取使用说明。
+已经改过的内容。AI 助手可以直接从 `https://<你的域名>/skills` 读取使用说明。
 
-安装方式：把独立仓库 clone 或复制到 AI 工具的 skills 目录（保持目录名 `notes-api`）：
+把 `/skills` 下的文件保存到本地 AI 工具的 skills 目录即可离线使用；CLI 是跨平台 Node 脚本
+（Windows / macOS / Linux 通用）：
 
 ```bash
-git clone <notes-api 仓库地址> ~/.qoder/skills/notes-api          # Qoder 用户级（本机所有项目可用）
-git clone <notes-api 仓库地址> <项目目录>/.qoder/skills/notes-api  # Qoder 项目级
-git clone <notes-api 仓库地址> ~/.claude/skills/notes-api          # Claude Code 用户级
+curl -s https://<你的域名>/skills/scripts/nb.mjs -o nb.mjs
+node nb.mjs help                     # 查看全部命令
 ```
 
-配置与使用说明见独立仓库的 `README.md`：通过 `NB_URL` / `NB_TOKEN` 环境变量、`--url` / `--token`
-参数或配置文件 `~/.config/notes-api/nb.env` 提供 BASE_URL 与 Token；CLI 是跨平台 Node 脚本
-（`node notes-api/scripts/nb.mjs help` 查看全部命令，Windows / macOS / Linux 通用）。
-Token 获取方式与「六、API 用法」一致（线上 `wrangler secret put API_TOKEN` 设置）。
+CLI 通过 `NB_URL` / `NB_TOKEN` 环境变量、`--url` / `--token` 参数或配置文件
+`~/.config/notes-api/nb.env` 提供地址与 Token。Token 获取方式与「六、API 用法」一致
+（线上 `wrangler secret put API_TOKEN` 设置）。
+
+## 十二、许可证
+
+[MIT](LICENSE)。开发与贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。

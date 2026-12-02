@@ -1,6 +1,6 @@
 # AGENTS.md — cf-notebook
 
-私有笔记服务，跑在 **Cloudflare Workers + D1** 上，只用 Cloudflare 免费额度。所有 API 由 `API_TOKEN` 保护（非公开），自带一个纯静态网页界面。
+自托管的开源笔记服务（MIT），跑在 **Cloudflare Workers + D1** 上，只用 Cloudflare 免费额度。所有 API 由 `API_TOKEN` 保护（非公开），自带一个纯静态网页界面。
 
 ## 项目概览
 
@@ -26,7 +26,9 @@ test/
   ui.spec.ts             断言页面外部资源只有 unpkg 的 highlight.js 且带 SRI
   apply-migrations.ts    测试启动时把 migrations/ 应用到本地 D1
 vitest.config.ts         vitest + @cloudflare/vitest-pool-workers（在 Miniflare 的 Workers runtime 里跑）
-wrangler.jsonc    Worker 配置：main、d1_databases binding=DB、database_id、workers_dev、observability
+scripts/
+  setup.mjs              首次部署脚本：`npm run setup` 创建 D1 并把 database_id 回填到 wrangler.jsonc
+wrangler.jsonc    Worker 配置：main、d1_databases binding=DB、database_id（占位符，由 setup 回填）、workers_dev、observability
 .dev.vars / .dev.vars.example   API_TOKEN（本地开发用，.gitignore 忽略）
 ```
 
@@ -42,7 +44,7 @@ wrangler.jsonc    Worker 配置：main、d1_databases binding=DB、database_id�
 ```bash
 npm install
 npx wrangler login
-npm run db:create          # wrangler d1 create cf_notebook —— 输出 database_id，填到 wrangler.jsonc
+npm run setup              # wrangler d1 create cf_notebook 并自动回填 database_id
 npm run typecheck          # tsc --noEmit（只检查 src/）
 npm test                   # vitest run —— Miniflare 里跑接口集成测试
 npm run test:watch         # vitest watch 模式
@@ -53,7 +55,7 @@ npm run db:migrate:local   # ... --local
 npm run db:reset:local     # rm .wrangler/state/v3/d1 && migrate local（清空重建）
 ```
 
-部署前需：`npx wrangler secret put API_TOKEN` 设置令牌；把 `db:create` 输出的 `database_id` 填进 `wrangler.jsonc`。
+部署前需：`npx wrangler secret put API_TOKEN` 设置令牌；`npm run setup` 会自动创建 D1 并回填 `database_id`（也可手动改 `wrangler.jsonc`）。
 
 ### 本地 D1 存储位置（遇到“本地数据没了”看这里）
 
