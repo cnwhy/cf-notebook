@@ -19,9 +19,7 @@ src/
   types.ts   Env / NoteRow / Note 类型定义
   ui.ts      renderIndexHtml() —— 整页单文件 HTML + CSS + 原生 JS Web UI
 migrations/
-  0001_init.sql   完整 notes 表结构（含 alias/read_key/write_key）+ 索引
-  0002_skill_files.sql  历史迁移：skill 文档已改放 public/skills/，本文件不再建表
-  0003_drop_skill_files.sql  删除旧部署遗留的 skill_files 表
+  0001_init.sql   完整 notes 表结构（含 alias/read_key/write_key）+ 索引（已合并全部迁移）
 public/
   skills/    AI skill 文档（SKILL.md / references/api.md / scripts/nb.mjs），由静态资源绑定直接提供
 test/
