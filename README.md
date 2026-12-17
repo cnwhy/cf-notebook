@@ -214,9 +214,9 @@ npm run db:reset:local   # 清空本地 D1 并重建
 ## 十一、AI 助手 Skill（可选）
 
 服务自带的 skill 文档是公开只读的，不含笔记数据或密钥：`GET /skills` 返回 `SKILL.md` 原文，
-`/skills/references/api.md`、`/skills/scripts/nb.mjs` 返回对应附属文件。内容由迁移初始化到 D1 的
-`skill_files` 表，之后改数据库即可更新而不必重新部署；迁移用 `INSERT OR IGNORE`，重复执行不会覆盖
-已经改过的内容。AI 助手可以直接从 `https://<你的域名>/skills` 读取使用说明。
+`/skills/references/api.md`、`/skills/scripts/nb.mjs` 返回对应附属文件。这些文件直接放在仓库的
+[`public/skills/`](public/skills/) 目录，由 Workers Static Assets 提供（不经过数据库），
+改完文件重新部署即可生效。AI 助手可以直接从 `https://<你的域名>/skills` 读取使用说明。
 
 把 `/skills` 下的文件保存到本地 AI 工具的 skills 目录即可离线使用；CLI 是跨平台 Node 脚本
 （Windows / macOS / Linux 通用）：

@@ -20,7 +20,10 @@ src/
   ui.ts      renderIndexHtml() —— 整页单文件 HTML + CSS + 原生 JS Web UI
 migrations/
   0001_init.sql   完整 notes 表结构（含 alias/read_key/write_key）+ 索引
-  0002_skill_files.sql  skill_files 表 + notes-api skill 初始内容（INSERT OR IGNORE）
+  0002_skill_files.sql  历史迁移：skill 文档已改放 public/skills/，本文件不再建表
+  0003_drop_skill_files.sql  删除旧部署遗留的 skill_files 表
+public/
+  skills/    AI skill 文档（SKILL.md / references/api.md / scripts/nb.mjs），由静态资源绑定直接提供
 test/
   api.spec.ts            接口集成测试（SELF.fetch 打真实 Worker + 真实 D1）
   ui.spec.ts             断言页面外部资源只有 unpkg 的 highlight.js 且带 SRI
@@ -28,7 +31,7 @@ test/
 vitest.config.ts         vitest + @cloudflare/vitest-pool-workers（在 Miniflare 的 Workers runtime 里跑）
 scripts/
   setup.mjs              首次部署脚本：`npm run setup` 创建 D1 并把 database_id 回填到 wrangler.jsonc
-wrangler.jsonc    Worker 配置：main、d1_databases binding=DB、database_id（占位符，由 setup 回填）、workers_dev、observability
+wrangler.jsonc    Worker 配置：main、d1_databases binding=DB、database_id（占位符，由 setup 回填）、assets（public/ 静态资源）、workers_dev、observability
 .dev.vars / .dev.vars.example   API_TOKEN（本地开发用，.gitignore 忽略）
 ```
 
@@ -95,7 +98,7 @@ X-API-Token: <API_TOKEN>
 | GET | `/api/tags` | 标签及出现次数，按 count desc |
 | GET | `/api/export?limit=` | 导出笔记 JSON（备份），默认/最大 10000 条，超出时 `truncated: true` |
 | GET | `/api/health` | 健康检查，无需 Token |
-| GET | `/skills`、`/skills/*` | 公开只读的 AI skill 文档（`SKILL.md`、`references/api.md`、`scripts/nb.mjs`），内容来自 D1 `skill_files` 表；无 Token、不返回任何笔记数据或密钥 |
+| GET | `/skills`、`/skills/*` | 公开只读的 AI skill 文档（`SKILL.md`、`references/api.md`、`scripts/nb.mjs`），文件在 `public/skills/`，由静态资源绑定提供；无 Token、不返回任何笔记数据或密钥 |
 
 ### 数据模型 (Note)
 

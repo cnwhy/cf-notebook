@@ -380,23 +380,28 @@ function skillPathFromRequest(path: string): string | null {
 }
 
 /**
- * 公开只读的 skill 文档：内容由 migrations/0002_skill_files.sql 初始化到 D1，
- * 之后可直接改数据库更新，无需重新部署。不包含任何笔记数据或密钥。
+ * 公开只读的 skill 文档：文件放在 public/skills/，由静态资源绑定提供，
+ * 不经过数据库，也不包含任何笔记数据或密钥。修改文件后重新部署即可生效。
  */
 async function serveSkill(c: Context<{ Bindings: Env }>): Promise<Response> {
-  c.header("X-Content-Type-Options", "nosniff");
-  c.header("Referrer-Policy", "no-referrer");
-  c.header("X-Robots-Tag", "noindex, nofollow");
-  c.header("Cache-Control", "no-store");
-
   const path = skillPathFromRequest(c.req.path);
-  if (!path) return c.json({ error: "not_found" }, 404);
-  const row = await c.env.DB
-    .prepare("SELECT content FROM skill_files WHERE path = ?")
-    .bind(path)
-    .first<{ content: string }>();
-  if (!row) return c.json({ error: "not_found", message: "skill 文件不存在" }, 404);
-  return c.body(row.content, 200, { "Content-Type": skillContentType(path) });
+  if (!path || path.includes("..")) return c.json({ error: "not_found" }, 404);
+
+  // 根路径 /skills 映射到 SKILL.md，其余 /skills/xxx 原样交给静态资源
+  const url = new URL(c.req.url);
+  url.pathname = `/skills/${path}`;
+  const asset = await c.env.ASSETS.fetch(url.toString());
+  if (asset.status !== 200 || !asset.body) {
+    return c.json({ error: "not_found", message: "skill 文件不存在" }, 404);
+  }
+
+  return c.body(asset.body, 200, {
+    "Content-Type": skillContentType(path),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+    "Cache-Control": "no-store",
+  });
 }
 
 app.get("/skills", serveSkill);

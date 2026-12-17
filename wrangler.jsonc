@@ -10,6 +10,13 @@
 	// "routes": [{ "pattern": "notes.example.com", "custom_domain": true }]
 	// 域名需要先托管在你的 Cloudflare 账号下，否则部署会失败。
 	"workers_dev": true,
+	// 静态资源：AI skill 文档直接放在 public/skills/ 下，改文件后重新部署即可。
+	// /skills 交给 Worker 处理，统一加 noindex 等响应头；未知文件返回 JSON 404。
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"run_worker_first": ["/skills", "/skills/*"]
+	},
 	"observability": {
 		"enabled": true
 	},
