@@ -4,6 +4,7 @@
 用自己的 Cloudflare 账号部署后，就得到一个只属于自己的笔记本：所有接口由 `API_TOKEN` 保护，
 既可以用 REST API 添加笔记，也自带一个网页界面（笔记默认按 Markdown 渲染，也可按标题扩展名当作 HTML 或代码展示）。
 
+[![CI](https://github.com/cnwhy/cf-notebook/actions/workflows/ci.yml/badge.svg)](https://github.com/cnwhy/cf-notebook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## 免费额度
