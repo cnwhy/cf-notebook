@@ -180,7 +180,8 @@ export function validateCreate(body: unknown): CreateInput {
   };
 }
 
-export function generateReadKey(): string {
+/** 16 字节随机数的 base64url 编码（22 个字符） */
+function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
@@ -188,9 +189,14 @@ export function generateReadKey(): string {
     .replace(/=+$/, "");
 }
 
-/** 读写密钥与只读密钥同一种生成方式 */
+/** 只读密钥，ro_ 前缀便于和读写密钥区分 */
+export function generateReadKey(): string {
+  return `ro_${randomToken()}`;
+}
+
+/** 读写密钥，rw_ 前缀便于和只读密钥区分 */
 export function generateWriteKey(): string {
-  return generateReadKey();
+  return `rw_${randomToken()}`;
 }
 
 const INSERT_SQL = `INSERT INTO notes (id, title, content, tags, source, pinned, alias, read_key, write_key, created_at, updated_at)

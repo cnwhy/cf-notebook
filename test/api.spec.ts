@@ -369,7 +369,7 @@ describe("批量新增", () => {
     expect(data.notes).toHaveLength(2);
     expect(new Set(data.notes.map((n) => n.readKey)).size).toBe(2);
     for (const note of data.notes) {
-      expect(note.readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+      expect(note.readKey).toMatch(/^ro_[A-Za-z0-9_-]{22}$/);
       const raw = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.readKey}`);
       expect(raw.status).toBe(200);
       expect(await raw.text()).toBe(note.content);
@@ -540,15 +540,17 @@ describe("只读 key", () => {
   it("每篇笔记自动生成独立 key，列表和详情保持一致", async () => {
     const { note } = await create({ content: "A" });
     const { note: other } = await create({ content: "B", readKey: note.readKey });
-    expect(note.readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(other.readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(note.readKey).toMatch(/^ro_[A-Za-z0-9_-]{22}$/);
+    expect(other.readKey).toMatch(/^ro_[A-Za-z0-9_-]{22}$/);
+    expect(note.writeKey).toMatch(/^rw_[A-Za-z0-9_-]{22}$/);
+    expect(note.writeKey).not.toBe(note.readKey);
     expect(other.readKey).not.toBe(note.readKey);
     expect((await list()).notes.find((n) => n.id === note.id).readKey).toBe(note.readKey);
     const detail = await SELF.fetch(`${BASE}/api/notes/${note.id}`, { headers: authHeader });
     expect((await detail.json() as any).note.readKey).toBe(note.readKey);
   });
 
-  it("已有 64 位 key 仍可访问，刷新后改为短 key 且旧地址失效", async () => {
+  it("已有 64 位 key 仍可访问，刷新后改为带前缀的新 key 且旧地址失效", async () => {
     const { note } = await create({ content: "旧链接正文" });
     const oldKey = "0123456789abcdef".repeat(4);
     await env.DB.prepare("UPDATE notes SET read_key = ? WHERE id = ?").bind(oldKey, note.id).run();
@@ -560,7 +562,7 @@ describe("只读 key", () => {
     const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/read-key`, { method: "POST", headers: authHeader });
     expect(res.status).toBe(200);
     const { readKey } = await res.json() as { readKey: string };
-    expect(readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(readKey).toMatch(/^ro_[A-Za-z0-9_-]{22}$/);
     expect((await SELF.fetch(oldUrl)).status).toBe(401);
     const updatedRaw = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${readKey}`);
     expect(updatedRaw.status).toBe(200);
@@ -627,7 +629,7 @@ describe("只读 key", () => {
       const res = await SELF.fetch(`${BASE}/api/notes/${id}/read-key`, { method: "POST", headers: authHeader });
       expect(res.status).toBe(200);
       const { readKey } = await res.json() as { readKey: string };
-      expect(readKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+      expect(readKey).toMatch(/^ro_[A-Za-z0-9_-]{22}$/);
       expect(readKey).not.toBe(oldKey);
       expect((await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${oldKey}`)).status).toBe(401);
       const raw = await SELF.fetch(`${BASE}/api/notes/${id}/raw?key=${readKey}`);
@@ -669,7 +671,7 @@ describe("读写 key", () => {
   it("每篇笔记自动生成独立 writeKey，详情和列表保持一致", async () => {
     const { note } = await create({ content: "A" });
     const { note: other } = await create({ content: "B" });
-    expect(note.writeKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(note.writeKey).toMatch(/^rw_[A-Za-z0-9_-]{22}$/);
     expect(other.writeKey).not.toBe(note.writeKey);
     const listRes = await SELF.fetch(`${BASE}/api/notes`, { headers: authHeader });
     const listed = (await listRes.json() as { notes: any[] }).notes.find((n) => n.id === note.id);
@@ -752,7 +754,7 @@ describe("读写 key", () => {
     const res = await SELF.fetch(`${BASE}/api/notes/${note.id}/write-key`, { method: "POST", headers: authHeader });
     expect(res.status).toBe(200);
     const { writeKey } = await res.json() as { writeKey: string };
-    expect(writeKey).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(writeKey).toMatch(/^rw_[A-Za-z0-9_-]{22}$/);
     expect(writeKey).not.toBe(note.writeKey);
     expect((await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${note.writeKey}`, { method: "PUT", body: "x" })).status).toBe(401);
     const put = await SELF.fetch(`${BASE}/api/notes/${note.id}/raw?key=${writeKey}`, { method: "PUT", body: "刷新后写入" });

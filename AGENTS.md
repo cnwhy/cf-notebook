@@ -105,6 +105,7 @@ X-API-Token: <API_TOKEN>
 ```
 
 - `alias`: 可选别名，全局唯一（`null` 表示没有）；所有 `/api/notes/:id` 接口可直接用别名代替 id，别名重复返回 409
+- `readKey` / `writeKey`: 16 字节随机数的 base64url；新生成的分别带 `ro_` / `rw_` 前缀，历史无前缀 key 仍然有效
 - `tags`: 数组或逗号分隔字符串均可输入；归一化后去重、strip `#`、单标签 ≤64 字符、最多 32 个（见 `normalizeTags`）
 - `title`: 留空时自动取 content 首行非空文本
 - 渲染：接口只返回 Markdown 原文 `content`，**没有任何服务端派生的 HTML 字段**；HTML 一律由浏览器端 marked + DOMPurify 渲染（见下节）

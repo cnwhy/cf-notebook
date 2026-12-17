@@ -61,7 +61,7 @@ curl -X PUT "$BASE/api/notes/<id|别名>/raw?mode=append" -H "Authorization: Bea
 
 ## raw 的 key 鉴权
 
-`/raw` 可不带管理令牌：从 `GET /api/notes/:id` 拿 `readKey` / `writeKey`，放进 `?key=`。读接受两者，写只接受 `writeKey`；刷新后旧 key 立即失效。key 不能访问管理接口或删笔记。
+`/raw` 可不带管理令牌：从 `GET /api/notes/:id` 拿 `readKey` / `writeKey`，放进 `?key=`。读接受两者，写只接受 `writeKey`；刷新后旧 key 立即失效。新生成的 key 分别带 `ro_` / `rw_` 前缀，便于识别。key 不能访问管理接口或删笔记。
 
 ```bash
 curl "$BASE/api/notes/<id|别名>/raw?key=<readKey|writeKey>"

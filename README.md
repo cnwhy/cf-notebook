@@ -151,6 +151,7 @@ curl -X PATCH https://cf-notebook.xxx.workers.dev/api/notes/my-note \
 
 每篇笔记还有一把独立的**读写密钥**（`writeKey`）：把 `key` 放进 `?key=` 参数即可在**不带 Token**的情况下读取、覆盖或追加正文，
 适合脚本、自动化或临时共享。读操作同时接受只读/读写两种 key，写操作只接受读写 key；读写 key 不能访问管理接口，也不能删除笔记。
+新生成的 key 带类型前缀：只读密钥以 `ro_` 开头、读写密钥以 `rw_` 开头，便于区分；历史 key 不受影响，继续可用。
 `mode=append` / `mode=prepend` 在**单条 SQL 里原子拼接**，并发追加不会丢失更新；合并后正文超过 100000 字节上限会返回 413 且不落库。
 
 ```bash
