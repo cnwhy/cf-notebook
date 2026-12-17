@@ -18,8 +18,10 @@
 ## 一、安装依赖
 
 ```bash
-npm install
+npm ci
 ```
+
+需要 Node.js 22 或更高版本。
 
 ## 二、登录 Cloudflare 并创建数据库
 
