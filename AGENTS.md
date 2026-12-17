@@ -1,6 +1,6 @@
 # AGENTS.md — cf-notebook
 
-私有笔记服务，跑在 **Cloudflare Workers + D1** 上，只用 Cloudflare 免费额度。所有 API 由 `API_TOKEN` 保护（非公开），自带一个纯静态网页界面。
+自托管的开源笔记服务（MIT），跑在 **Cloudflare Workers + D1** 上，只用 Cloudflare 免费额度。所有 API 由 `API_TOKEN` 保护（非公开），自带一个纯静态网页界面。
 
 ## 项目概览
 
@@ -19,14 +19,17 @@ src/
   types.ts   Env / NoteRow / Note 类型定义
   ui.ts      renderIndexHtml() —— 整页单文件 HTML + CSS + 原生 JS Web UI
 migrations/
-  0001_init.sql   完整 notes 表结构（含 alias/read_key/write_key）+ 索引
-  0002_skill_files.sql  skill_files 表 + notes-api skill 初始内容（INSERT OR IGNORE）
+  0001_init.sql   完整 notes 表结构（含 alias/read_key/write_key）+ 索引（已合并全部迁移）
+public/
+  skills/    AI skill 文档（SKILL.md / references/api.md / scripts/nb.mjs），由静态资源绑定直接提供
 test/
   api.spec.ts            接口集成测试（SELF.fetch 打真实 Worker + 真实 D1）
   ui.spec.ts             断言页面外部资源只有 unpkg 的 highlight.js 且带 SRI
   apply-migrations.ts    测试启动时把 migrations/ 应用到本地 D1
 vitest.config.ts         vitest + @cloudflare/vitest-pool-workers（在 Miniflare 的 Workers runtime 里跑）
-wrangler.jsonc    Worker 配置：main、d1_databases binding=DB、database_id、workers_dev、observability
+scripts/
+  setup.mjs              首次部署脚本：`npm run setup` 创建 D1 并把 database_id 回填到 wrangler.jsonc
+wrangler.jsonc    Worker 配置：main、d1_databases binding=DB、database_id（占位符，由 setup 回填）、assets（public/ 静态资源）、workers_dev、observability
 .dev.vars / .dev.vars.example   API_TOKEN（本地开发用，.gitignore 忽略）
 ```
 
@@ -42,7 +45,7 @@ wrangler.jsonc    Worker 配置：main、d1_databases binding=DB、database_id�
 ```bash
 npm install
 npx wrangler login
-npm run db:create          # wrangler d1 create cf_notebook —— 输出 database_id，填到 wrangler.jsonc
+npm run setup              # wrangler d1 create cf_notebook 并自动回填 database_id
 npm run typecheck          # tsc --noEmit（只检查 src/）
 npm test                   # vitest run —— Miniflare 里跑接口集成测试
 npm run test:watch         # vitest watch 模式
@@ -53,7 +56,10 @@ npm run db:migrate:local   # ... --local
 npm run db:reset:local     # rm .wrangler/state/v3/d1 && migrate local（清空重建）
 ```
 
-部署前需：`npx wrangler secret put API_TOKEN` 设置令牌；把 `db:create` 输出的 `database_id` 填进 `wrangler.jsonc`。
+部署前需：`npx wrangler secret put API_TOKEN` 设置令牌；`npm run setup` 会自动创建 D1 并回填 `database_id`（也可手动改 `wrangler.jsonc`）。
+
+维护者自己的线上部署用本地 `wrangler.local.jsonc`（含真实 `database_id` 与自定义域名，已被 `.gitignore` 忽略）：
+`npm run deploy -- --config wrangler.local.jsonc`。仓库里的 `wrangler.jsonc` 只保留占位符。
 
 ### 本地 D1 存储位置（遇到“本地数据没了”看这里）
 
@@ -90,7 +96,7 @@ X-API-Token: <API_TOKEN>
 | GET | `/api/tags` | 标签及出现次数，按 count desc |
 | GET | `/api/export?limit=` | 导出笔记 JSON（备份），默认/最大 10000 条，超出时 `truncated: true` |
 | GET | `/api/health` | 健康检查，无需 Token |
-| GET | `/skills`、`/skills/*` | 公开只读的 AI skill 文档（`SKILL.md`、`references/api.md`、`scripts/nb.mjs`），内容来自 D1 `skill_files` 表；无 Token、不返回任何笔记数据或密钥 |
+| GET | `/skills`、`/skills/*` | 公开只读的 AI skill 文档（`SKILL.md`、`references/api.md`、`scripts/nb.mjs`），文件在 `public/skills/`，由静态资源绑定提供；无 Token、不返回任何笔记数据或密钥 |
 
 ### 数据模型 (Note)
 
@@ -99,6 +105,7 @@ X-API-Token: <API_TOKEN>
 ```
 
 - `alias`: 可选别名，全局唯一（`null` 表示没有）；所有 `/api/notes/:id` 接口可直接用别名代替 id，别名重复返回 409
+- `readKey` / `writeKey`: 16 字节随机数的 base64url；新生成的分别带 `ro_` / `rw_` 前缀，历史无前缀 key 仍然有效
 - `tags`: 数组或逗号分隔字符串均可输入；归一化后去重、strip `#`、单标签 ≤64 字符、最多 32 个（见 `normalizeTags`）
 - `title`: 留空时自动取 content 首行非空文本
 - 渲染：接口只返回 Markdown 原文 `content`，**没有任何服务端派生的 HTML 字段**；HTML 一律由浏览器端 marked + DOMPurify 渲染（见下节）

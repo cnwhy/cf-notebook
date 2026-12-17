@@ -3,8 +3,27 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "私有的 Cloudflare Workers 笔记本，所有 Cloudflare 免费服务（Workers + D1）即可运行，通过 Token 保护的 REST API 添加/管理笔记。",
+  "description": "自托管笔记服务：跑在 Cloudflare Workers + D1 上，全部使用 Cloudflare 免费额度，通过 Token 保护的 REST API 和网页界面管理笔记。",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cnwhy/cf-notebook.git"
+  },
+  "homepage": "https://github.com/cnwhy/cf-notebook",
+  "keywords": [
+    "cloudflare-workers",
+    "d1",
+    "hono",
+    "notes",
+    "notebook",
+    "markdown",
+    "self-hosted"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "dev": "wrangler dev",
     "start": "wrangler dev",
     "deploy": "wrangler deploy",

@@ -1,6 +1,8 @@
 export interface Env {
   /** D1 数据库绑定 */
   DB: D1Database;
+  /** 静态资源绑定：public/ 目录（AI skill 文档） */
+  ASSETS: Fetcher;
   /** 访问令牌，通过 `wrangler secret put API_TOKEN` 设置 */
   API_TOKEN: string;
   /**
